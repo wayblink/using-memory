@@ -57,6 +57,7 @@ paths (`~/.skills/using-memory/`, `~/.claude/skills/using-memory/`,
 | `/docs/<rel>?raw=1` | Source text (`text/markdown` or `text/plain`) |
 | `/docs/<rel>/download` | Download the original doc file as an attachment |
 | `POST /docs/save` | Upsert one doc via `memory_tool.upsert-doc` |
+| `POST /docs/<rel>/delete` | Hard-delete that doc file + its `index.json` entry via `memory_tool.remove-doc` |
 | `/memory` | `MEMORY.md` rendered + Append-entry form (`fact` / `decision` / `lesson`) |
 | `/memory/download` | Download `MEMORY.md` |
 | `POST /memory/append` | Append via `memory_tool.write-memory` |
@@ -115,6 +116,13 @@ and `docs/index.json` stay consistent with the CLI:
 - **SPEC.md** / **spec/<repo>.md** → `write-preference` with `--scope global` / `--scope <repo>`.
 - **docs/*.md** → `upsert-doc`. Full editor: slug, title, type,
   projects, tags, summary, body. Body has a Write / Preview toggle.
+
+Docs are also **deleted** from the UI (doc page action row and every row in
+`/docs`), which is a hard delete of the file *and* its `index.json` entry —
+there is no trash directory. The confirm prompt is the guard; if the click was
+a mistake, `git checkout -- docs/<rel>` in the memory repo brings the file
+back. Both halves always go together, otherwise `maintain` would re-index the
+file or the index would point at nothing.
 
 Existing MEMORY/SPEC entries can also be edited or deleted by line number; SPEC edits carry the scope so the right file is touched.
 Delete/update errors redirect back with a warning query string instead of

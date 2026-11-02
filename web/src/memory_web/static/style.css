@@ -1001,6 +1001,7 @@ html[data-width-mode="wide"] .markdown {
   border-radius: var(--radius);
   padding: 8px 10px;
   border: 1px solid transparent;
+  position: relative;
 }
 .docs-list li:hover {
   background: var(--surface-hover);
@@ -1021,6 +1022,16 @@ html[data-width-mode="wide"] .markdown {
 .docs-summary {
   margin-top: 4px;
   color: var(--text-soft);
+}
+/* Row-level delete sits top-right, on its own line visually: it is a rare
+   action, so it must not compete with the title link. */
+.docs-row-actions {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+}
+.docs-row-actions .link-btn.danger {
+  color: var(--neg-text);
 }
 
 .warning {
@@ -1457,6 +1468,16 @@ mark {
   transition: background 0.12s ease, border-color 0.12s ease;
 }
 .btn:hover { text-decoration: none; background: var(--surface-active); border-color: var(--text-soft); }
+.btn.danger {
+  background: transparent;
+  color: var(--neg-text);
+  border: 1px solid var(--neg-bg);
+}
+.btn.danger:hover {
+  background: var(--neg-bg);
+  border-color: var(--neg-text);
+  text-decoration: none;
+}
 .btn.secondary {
   background: transparent;
   color: var(--text-soft);

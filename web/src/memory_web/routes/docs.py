@@ -339,6 +339,22 @@ def doc_save(
     return RedirectResponse(f"/docs/{rel_for_redirect}", status_code=303)
 
 
+@router.post("/docs/{slug:path}/delete", name="doc_delete")
+def doc_delete(request: Request, slug: str):
+    """Hard-delete a doc: the file under docs/ and its index.json entry.
+
+    No confirmation lives here — the button is guarded client-side by the
+    shared ``data-confirm`` handler in base.html. Recovery, if the click was a
+    mistake, is ``git checkout -- docs/<rel>`` in the memory repo.
+    """
+    adapter = request.state.adapter
+    try:
+        adapter.delete_doc(doc=slug)
+    except MemoryToolError as exc:
+        return RedirectResponse(f"/docs?error={quote(str(exc))}", status_code=303)
+    return RedirectResponse("/docs", status_code=303)
+
+
 @router.get("/docs/{slug:path}", name="doc_view")
 def doc_view(
     request: Request,

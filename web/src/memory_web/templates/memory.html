@@ -150,11 +150,6 @@
       view.hidden = false;
     });
   });
-  document.querySelectorAll('form.inline-form[data-confirm]').forEach(function(f) {
-    f.addEventListener('submit', function(ev) {
-      if (!window.confirm(f.dataset.confirm)) ev.preventDefault();
-    });
-  });
 })();
 </script>
 {% endblock %}

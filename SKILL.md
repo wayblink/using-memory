@@ -148,6 +148,7 @@ When top-level `remote.endpoint` is configured, `load`, `search`, `write-log`, `
 - `write-memory` — append one curated `MEMORY.md` entry. Tags limited to `fact`, `decision`, `lesson`. `--project <repo>` (repeatable) scopes the entry; omit for cross-cutting knowledge.
 - `write-preference` — append one rule entry. Required: `--text`. `--scope global` (default) writes `SPEC.md`; `--scope <repo>` writes `spec/<repo>.md`; `--scope auto` derives the current git repo.
 - `upsert-doc` — write one `docs/*.md` + update `index.json`. Required: `--doc` plus `--text` / `--text-stdin`. `--link-log '[[log:YYYY-MM-DD#L<n>]]'` merges backlinks (repeatable).
+- `remove-doc` — hard-delete one `docs/*` file **and** its `index.json` entry. Required: `--doc`; `--dry-run` previews. No trash directory: the write path already requires a git-backed repo, so `git checkout -- docs/<rel>` is the undo. Both halves always go, or `maintain` re-indexes the file / the index points at nothing.
 
 ## Distillation Pipeline
 

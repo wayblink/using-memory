@@ -310,6 +310,7 @@ Invoke as `umem <command>` (installed to `~/.local/bin` by `scripts/install.sh`;
 | `umem write-memory` | Append one curated `MEMORY.md` entry (tags: `fact` / `decision` / `lesson`). |
 | `umem write-preference` | Append one stable `PREFERENCES.md` entry. Required: `--text`. |
 | `umem upsert-doc` | Write one `docs/*.md` + update `index.json`. Required: `--doc` plus `--text` / `--text-stdin`. |
+| `umem remove-doc` | Hard-delete one `docs/*` file **and** its `index.json` entry. Required: `--doc`; `--dry-run` previews. Recovery is `git checkout -- docs/<rel>`. |
 | `umem setup` | Write the machine-local config (path / namespace / machine-id / optional remote). |
 
 

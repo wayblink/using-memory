@@ -56,6 +56,12 @@
   {% if ext in ('md', 'html', 'htm', 'txt') and ns_writable %}
     <a href="/docs/{{ rel }}?edit=1" class="btn doc-action">{{ t('common.edit') }}</a>
   {% endif %}
+  {% if ns_writable %}
+    <form method="post" action="/docs/{{ rel }}/delete" class="inline-form"
+          data-confirm="{{ t('docs.delete.confirm') }}">
+      <button type="submit" class="btn doc-action danger">{{ t('common.delete') }}</button>
+    </form>
+  {% endif %}
 </div>
 
 {% if ext == 'md' %}

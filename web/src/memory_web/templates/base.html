@@ -135,6 +135,18 @@
 {% block scripts %}{% endblock %}
 <script>
   (function () {
+    // One confirmation gate for every destructive form: memory/spec/doc deletes
+    // all carry data-confirm. Living here (instead of per-page) keeps a page
+    // from silently shipping a delete button with no prompt at all.
+    document.querySelectorAll('form[data-confirm]').forEach(function (f) {
+      f.addEventListener('submit', function (ev) {
+        if (!window.confirm(f.dataset.confirm)) ev.preventDefault();
+      });
+    });
+  })();
+</script>
+<script>
+  (function () {
     var html = document.documentElement;
     function apply(mode) {
       html.setAttribute('data-width-mode', mode);

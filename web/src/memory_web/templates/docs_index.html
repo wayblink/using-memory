@@ -130,7 +130,15 @@
               {% if it.tags %} · {{ t('docs.meta.tags') }}:{{ it.tags|join(', ') }}{% endif %}
               · {{ it.size }} {{ t('docs.meta.bytes') }}
             </div>
-            {% if it.summary %}<div class="meta docs-summary">{{ it.summary }}</div>{% endif %}
+              {% if it.summary %}<div class="meta docs-summary">{{ it.summary }}</div>{% endif %}
+            {% if ns_writable %}
+            <div class="docs-row-actions">
+              <form method="post" action="/docs/{{ it.rel }}/delete" class="inline-form"
+                    data-confirm="{{ t('docs.delete.confirm') }}">
+                <button type="submit" class="link-btn danger">{{ t('common.delete') }}</button>
+              </form>
+            </div>
+            {% endif %}
           </li>
         {% endfor %}
       </ul>

@@ -497,6 +497,15 @@ def doc_index_with_entry(index: dict, entry: dict) -> dict:
     return index
 
 
+def doc_index_without_entry(index: dict, rel_path: str) -> tuple[dict, bool]:
+    """Drop the entry for ``rel_path``; return the index and whether it was there."""
+    documents = index["documents"]
+    kept = [doc for doc in documents if doc.get("path") != rel_path]
+    removed = len(kept) != len(documents)
+    index["documents"] = kept
+    return index, removed
+
+
 def write_doc_index(index_path: Path, index: dict) -> None:
     atomic_write_text(index_path, json.dumps(index, ensure_ascii=False, indent=2) + "\n")
 
@@ -1517,6 +1526,89 @@ def do_upsert_doc(args: argparse.Namespace) -> dict:
         "modified": modified,
         "log_backlinks": sorted(f"{d}#L{n}" for d, n in final_links),
     }
+
+
+def do_remove_doc(args: argparse.Namespace) -> dict:
+    """Hard-delete one ``docs/*`` file together with its index entry.
+
+    Deletion is deliberately hard, not soft: the docs tree lives in the user's
+    git repo, so a mistaken delete is recovered with ``git checkout --
+    docs/<rel>``. A ``.trash/`` directory would keep the file on disk, where
+    both the docs listing and ``maintain`` still see it — the page could then
+    no longer tell "deleted" from "hidden", which is the ambiguity this
+    command exists to remove.
+
+    Both halves must go. Deleting only the file leaves an index entry pointing
+    at nothing; deleting only the entry leaves a file the next ``maintain``
+    happily re-indexes. Missing-file-but-indexed is allowed (it cleans the
+    dangling entry); missing on both sides is an error.
+    """
+    primary_root, primary_namespace = load_primary_for_write(args)
+    scoped_root = namespace_root(primary_root, primary_namespace)
+    doc_name = validate_doc_name(args.doc)
+
+    docs_dir = (scoped_root / "docs").resolve()
+    doc_path = (docs_dir / doc_name).resolve()
+    try:
+        rel_path = doc_path.relative_to(docs_dir).as_posix()
+    except ValueError:
+        sys.stderr.write("invalid doc name\n")
+        sys.exit(2)
+
+    index_path = docs_dir / "index.json"
+    dry_run = bool(getattr(args, "dry_run", False))
+
+    with exclusive_file_lock(docs_dir / ".docs.lock"):
+        file_present = doc_path.is_file()
+        index = load_doc_index(index_path) if index_path.exists() else {"version": 1, "documents": []}
+        index_entry_present = any(
+            doc.get("path") == rel_path for doc in normalize_doc_index(index)
+        )
+        if not file_present and not index_entry_present:
+            sys.stderr.write(f"doc not found: {rel_path}\n")
+            sys.exit(1)
+
+        result = {
+            "changed": False,
+            "dry_run": dry_run,
+            "would_remove": True,
+            "path": str(doc_path),
+            "index_path": str(index_path),
+            "rel": rel_path,
+            "file_removed": False,
+            "index_entry_removed": False,
+            "index_entry_present": index_entry_present,
+            "removed_dirs": [],
+        }
+        if dry_run:
+            return result
+
+        if index_entry_present:
+            index, removed = doc_index_without_entry(index, rel_path)
+            if removed:
+                write_doc_index(index_path, index)
+                result["index_entry_removed"] = True
+
+        if file_present:
+            try:
+                doc_path.unlink()
+            except OSError as exc:
+                sys.stderr.write(f"cannot remove {rel_path}: {exc}\n")
+                sys.exit(1)
+            result["file_removed"] = True
+            # An upload with a sub/path.md leaves an empty subdirectory behind.
+            # Prune it, but never the docs/ root itself.
+            parent = doc_path.parent
+            while parent != docs_dir and docs_dir in parent.parents:
+                try:
+                    parent.rmdir()
+                except OSError:
+                    break
+                result["removed_dirs"].append(str(parent))
+                parent = parent.parent
+
+        result["changed"] = result["file_removed"] or result["index_entry_removed"]
+        return result
 
 
 # OpenWolf-style heuristic: chars-per-token by content kind. Single source of
@@ -2832,6 +2924,20 @@ def cmd_upsert_doc(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--json", action="store_true")
 
 
+def cmd_remove_doc(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser(
+        "remove-doc",
+        help="Delete one <namespace>/docs/* file and its docs/index.json entry (hard delete).",
+    )
+    p.add_argument("--config", type=str, default=None,
+                   help="Config path. Falls back to USING_MEMORY_CONFIG env or ~/.skills/using-memory/config.yaml.")
+    p.add_argument("--doc", type=str, required=True,
+                   help="Doc rel path under docs/. Extension defaults to .md when omitted.")
+    p.add_argument("--dry-run", action="store_true",
+                   help="Report what would be removed; touches nothing.")
+    p.add_argument("--json", action="store_true")
+
+
 def cmd_status(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser(
         "status",
@@ -2906,6 +3012,7 @@ def main(argv=None) -> None:
     cmd_write_memory(sub)
     cmd_write_preference(sub)
     cmd_upsert_doc(sub)
+    cmd_remove_doc(sub)
     cmd_status(sub)
     cmd_hook_context(sub)
     args = parser.parse_args(argv)
@@ -2935,6 +3042,8 @@ def main(argv=None) -> None:
         result = do_write_preference(args)
     elif args.cmd == "upsert-doc":
         result = do_upsert_doc(args)
+    elif args.cmd == "remove-doc":
+        result = do_remove_doc(args)
     elif args.cmd == "status":
         result = do_status(args)
     elif args.cmd == "hook-context":

@@ -21,6 +21,7 @@ If top-level config `remote.endpoint` is set, `load`, `search`, `write-log`, `wr
 - `write-memory`: append one curated `<namespace>/MEMORY.md` entry. Required: `--config`, `--date`, `--tag`, `--text`; `write-memory` accepts only `fact`, `decision`, and `lesson`. Optional `--project <repo>` (repeatable): an entry may relate to several repositories; an invalid name exits 2 rather than being rewritten, because a repaired tag never matches the repository it meant.
 - `write-preference`: append one rule entry. Required: `--config`, `--text`. Optional `--scope global|<repo>|auto` — `global` (default) writes `<namespace>/SPEC.md` and applies to every project; a repo name writes `<namespace>/spec/<repo>.md` and applies only inside that repository; `auto` derives the current git repo. An invalid scope exits 2 instead of silently writing global.
 - `upsert-doc`: write one `<namespace>/docs/*.md` document and update `<namespace>/docs/index.json`. Required: `--doc`, plus `--text` OR `--text-stdin`. Optional with auto-fallback: `--config` (env / default yaml), `--title` (first H1 in text → slug-derived), `--doc-type` (defaults to `wiki`; common: `wiki`, `lesson`, `troubleshooting`, `decision-record`, `runbook`, `SOP`, `project`), `--modified` (defaults to today). Optional metadata: `--project`, `--doc-tag`, `--summary`. Optional backlinks: `--link-log '[[log:YYYY-MM-DD#L<n>]]'` (repeatable; appends/merges a `## Related log entries` section, deduped). The distillation pipeline emits one `--link-log` per source entry so promoted log entries can be filtered out on the next distill pass.
+- `remove-doc`: hard-delete one `<namespace>/docs/*` file together with its `docs/index.json` entry. Required: `--doc` (extension defaults to `.md`). Optional `--dry-run` reports what would go without touching anything. Both halves always go: dropping only the file leaves a dangling index entry, dropping only the entry leaves a file `maintain` re-indexes. Deleting a file that is missing from the index is allowed (that is the usual junk shape); a doc missing from both is an error. Empty subdirectories left by `--doc sub/path.md` are pruned, `docs/` itself is never removed. Recovery is git's job (`git checkout -- docs/<rel>`), so there is no trash directory — write paths already require a git-backed memory repo.
 
 ## Remote forwarding map
 
@@ -34,5 +35,6 @@ When `remote.endpoint` is configured:
 | `write-memory` | `POST /api/v1/memory` | yes for connection errors/timeouts/5xx |
 | `write-preference` | `POST /api/v1/preference` | yes for connection errors/timeouts/5xx |
 | `upsert-doc` | `POST /api/v1/doc` | yes for connection errors/timeouts/5xx |
+| `remove-doc` | — (stays local) | n/a |
 
 Loopback `memory-web` API calls are allowed without a bearer token so a local `umem` wrapper can forward to a local server without extra friction. Non-loopback clients must send the configured bearer token when `remote.token` is set.

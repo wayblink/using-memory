@@ -415,6 +415,19 @@ class MemoryAdapter:
         )
         return self._call_capturing_exits(self._mt.do_upsert_doc, ns)
 
+    def delete_doc(self, *, doc: str) -> dict:
+        """Hard-delete a doc under docs/ plus its docs/index.json entry.
+
+        Recovery is git's job (``git checkout -- docs/<rel>``), not ours: the
+        docs tree is versioned, so a soft-delete/trash layer would only add a
+        on-disk state the listing and ``maintain`` cannot distinguish from a
+        live doc.
+        """
+        self._require_writable()
+        rel = self.normalize_doc_upload_path(doc)
+        ns = self._ns(doc=rel, dry_run=False, json=True)
+        return self._call_capturing_exits(self._mt.do_remove_doc, ns)
+
     def normalize_doc_upload_path(self, doc: str) -> str:
         """Return a validated docs/ relative path with a supported extension."""
         raw = (doc or "").strip().replace("\\", "/")
