@@ -22,9 +22,13 @@ The bundle also ships a browser half (`client.js`, declared through `dsh.client`
   turns, gate fires, gate ratio), `load` becomes a section summary (spec sources,
   memory entries, log entries, docs, warnings), everything else a card with the
   CLI's own text.
-- **Right-Sidebar panel** — a `Memory` page tab (`umem-memory`) with the dashboard
-  stats, the active spec rules, the memory index, the recent log and any warnings.
-  It is listed in the Sidebar guide as well.
+- **Right-Sidebar panel** — a `Memory` page tab (`umem-memory`) built from the
+  same section language as the kanban panel: collapsible colored sections
+  (Stats, Active spec, Long-term memory, Recent operations, Warnings), each with
+  a tinted header, a left accent bar and a count, and rows styled like cards. The
+  area hues are violet `#7c3aed` (stats), blue `#2563eb` (spec), green `#16a34a`
+  (memory), amber `#d97706` (log) and red `#d13438` (warnings). It is listed in
+  the Sidebar guide as well.
 - **Composer chip** — `memory N facts`, opening the panel.
 
 The panel and chip read one Host route, `GET /api/umem/summary`, which runs

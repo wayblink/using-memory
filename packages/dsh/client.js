@@ -52,7 +52,16 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function stat(label, value) {
+    /* One hue per memory area, matching how the kanban board colors its states. */
+    const HUE = {
+      stats: "#7c3aed",
+      spec: "#2563eb",
+      memory: "#16a34a",
+      log: "#d97706",
+      warn: "#d13438",
+    };
+
+    function statCard(label, value, hue) {
       return h(
         "div",
         {
@@ -61,46 +70,106 @@ window.__ModuleLoader__.load({
             display: "flex",
             flexDirection: "column",
             gap: 2,
-            padding: "6px 8px",
-            borderRadius: 8,
-            background: wash,
-            border: `1px solid ${line}`,
-            minWidth: 92,
+            padding: "8px 10px",
+            borderRadius: 9,
+            background: `color-mix(in srgb, ${hue} 6%, ${T.card})`,
+            border: `1px solid color-mix(in srgb, ${hue} 24%, ${T.border1})`,
+            minWidth: 96,
+            flex: "0 1 auto",
           },
         },
-        h("span", { style: { font: "600 15px/1.2 inherit", fontVariantNumeric: "tabular-nums" } }, String(value)),
-        h("span", { style: { font: "400 10.5px/1.2 inherit", color: muted, letterSpacing: "0.02em" } }, label),
+        h(
+          "span",
+          { style: { font: "650 17px/1.15 inherit", fontVariantNumeric: "tabular-nums", color: T.text } },
+          String(value),
+        ),
+        h(
+          "span",
+          { style: { font: "500 10px/1.2 inherit", color: T.text3, letterSpacing: "0.04em", textTransform: "uppercase" } },
+          label,
+        ),
       );
     }
 
-    function section(title, rows, empty) {
+    function row(text, hue, index) {
       return h(
         "div",
-        { style: { display: "flex", flexDirection: "column", gap: 4, marginTop: 10 } },
-        h("div", { style: { font: "600 11px/1.2 inherit", color: muted, letterSpacing: "0.04em", textTransform: "uppercase" } }, title),
-        rows.length === 0
-          ? h("div", { style: { font: "400 12px/1.4 inherit", color: faint } }, empty)
-          : h(
-              "div",
-              { style: { display: "flex", flexDirection: "column", gap: 3 } },
-              ...rows.map((text, index) =>
-                h(
-                  "div",
-                  {
-                    key: String(index),
-                    style: {
-                      font: "400 12px/1.45 inherit",
-                      padding: "4px 6px",
-                      borderRadius: 6,
-                      background: wash,
-                      border: `1px solid ${line}`,
-                      overflowWrap: "anywhere",
-                    },
+        {
+          key: `${index}:${text.slice(0, 24)}`,
+          style: {
+            font: "400 12px/1.5 inherit",
+            color: T.text2,
+            padding: "6px 9px",
+            borderRadius: 8,
+            background: T.card,
+            border: `1px solid ${T.border1}`,
+            borderLeft: `2px solid color-mix(in srgb, ${hue} 55%, transparent)`,
+            overflowWrap: "anywhere",
+          },
+        },
+        text,
+      );
+    }
+
+    function panelSection(spec, children) {
+      const { title, count, hue, collapsed, onToggle } = spec;
+      return h(
+        "section",
+        {
+          key: title,
+          style: {
+            display: "flex",
+            flexDirection: "column",
+            borderRadius: 12,
+            border: `1px solid ${T.border1}`,
+            borderLeft: `3px solid ${hue}`,
+            background: `color-mix(in srgb, ${hue} 3%, ${T.base})`,
+            overflow: "hidden",
+          },
+        },
+        h(
+          "div",
+          {
+            onClick: onToggle,
+            role: "button",
+            tabIndex: 0,
+            title: collapsed ? `Show ${title}` : `Collapse ${title}`,
+            style: {
+              display: "flex",
+              alignItems: "center",
+              gap: 7,
+              padding: "7px 10px",
+              cursor: "pointer",
+              background: `color-mix(in srgb, ${hue} 11%, ${T.base})`,
+              borderBottom: collapsed ? "none" : `1px solid ${T.border1}`,
+            },
+          },
+          h("span", { style: { width: 8, height: 8, borderRadius: 999, background: hue, flex: "0 0 auto" } }),
+          h(
+            "span",
+            { style: { font: "700 11px/1.2 inherit", letterSpacing: "0.06em", textTransform: "uppercase", color: hue } },
+            title,
+          ),
+          typeof count === "number"
+            ? h(
+                "span",
+                {
+                  style: {
+                    font: "600 10.5px/1 inherit",
+                    color: hue,
+                    background: `color-mix(in srgb, ${hue} 16%, transparent)`,
+                    border: `1px solid color-mix(in srgb, ${hue} 30%, transparent)`,
+                    borderRadius: 999,
+                    padding: "1px 6px",
                   },
-                  text,
-                ),
-              ),
-            ),
+                },
+                String(count),
+              )
+            : null,
+          h("span", { style: { flex: "1 1 auto" } }),
+          h("span", { style: { font: "600 10px/1 inherit", color: T.text3 } }, collapsed ? "▸" : "▾"),
+        ),
+        collapsed ? null : h("div", { style: { display: "flex", flexDirection: "column", gap: 4, padding: 8 } }, children),
       );
     }
 
@@ -251,16 +320,35 @@ window.__ModuleLoader__.load({
 
     function MemoryPanel() {
       const { status, data, error, at, refresh } = useSummary();
+      const [collapsed, setCollapsed] = useState(() => new Set());
       const lifetime = data && data.stats && typeof data.stats.lifetime === "object" ? data.stats.lifetime : {};
+      const toggle = useCallback((key) => {
+        setCollapsed((current) => {
+          const next = new Set(current);
+          if (next.has(key)) next.delete(key);
+          else next.add(key);
+          return next;
+        });
+      }, []);
+
+      const cells = [
+        ["sessions", lifetime.sessions],
+        ["log entries", lifetime.log_entries_user],
+        ["auto", lifetime.log_entries_auto],
+        ["turns", lifetime.cumulative_human_turns],
+        ["gate fires", lifetime.stop_blocks],
+        ["docs", data?.docs],
+      ].filter(([, value]) => typeof value === "number");
+
       return h(
         "div",
-        { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0, padding: "10px 12px", gap: 6 } },
+        { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0, color: T.text } },
         h(
           "div",
-          { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" } },
-          h("span", { style: { font: "600 13px/1.2 inherit" } }, "Memory"),
-          data && data.mode ? chip(data.mode) : null,
-          at !== null ? h("span", { style: { font: "400 11px/1 inherit", color: faint } }, new Date(at).toLocaleTimeString()) : null,
+          { style: { display: "flex", alignItems: "center", gap: 8, padding: "12px 14px 10px", flexWrap: "wrap", borderBottom: `1px solid ${T.border1}` } },
+          h("span", { style: { font: "650 14px/1.2 inherit", letterSpacing: "-0.01em" } }, "Memory"),
+          data?.mode ? chip(data.mode === "no_memory" ? "not configured" : data.mode) : null,
+          at !== null ? h("span", { style: { font: "400 10.5px/1 inherit", color: T.caption } }, new Date(at).toLocaleTimeString()) : null,
           h("span", { style: { flex: "1 1 auto" } }),
           h(
             "button",
@@ -269,52 +357,85 @@ window.__ModuleLoader__.load({
               onClick: refresh,
               title: "Refresh memory",
               style: {
+                height: 28,
+                padding: "0 10px",
+                borderRadius: 8,
+                border: `1px solid ${T.border1}`,
+                background: "transparent",
+                color: T.text2,
                 font: "500 11px/1 inherit",
-                padding: "4px 8px",
-                borderRadius: 6,
-                border: `1px solid ${line}`,
-                background: wash,
-                color: "inherit",
                 cursor: "pointer",
               },
             },
             "Refresh",
           ),
         ),
-        status === "loading" ? h("div", { style: { font: "400 12px/1.4 inherit", color: muted } }, "Reading memory…") : null,
+        status === "loading"
+          ? h("div", { style: { padding: "18px 14px", font: "400 12px/1.5 inherit", color: T.text3 } }, "Reading memory…")
+          : null,
         status === "error"
-          ? h(
-              "div",
-              { style: { font: "400 12px/1.4 inherit", color: muted } },
-              `Could not read memory: ${error}`,
-              h("div", { style: { marginTop: 4, color: faint } }, "The panel reads /api/umem/summary from the plugin's host route."),
-            )
+          ? h("div", { style: { padding: "16px 14px", font: "400 12px/1.5 inherit", color: T.text2 } }, `Could not read memory: ${error}`)
           : null,
         status === "ready"
           ? h(
               "div",
-              { style: { flex: "1 1 auto", minHeight: 0, overflow: "auto" } },
-              h(
-                "div",
-                { style: { display: "flex", flexWrap: "wrap", gap: 6 } },
-                ...[
-                  ["sessions", lifetime.sessions],
-                  ["log entries", lifetime.log_entries_user],
-                  ["human turns", lifetime.cumulative_human_turns],
-                  ["gate fires", lifetime.stop_blocks],
-                  ["docs", data.docs],
-                ]
-                  .filter(([, value]) => typeof value === "number")
-                  .map(([label, value]) => stat(label, value)),
+              {
+                style: {
+                  flex: "1 1 auto",
+                  minHeight: 0,
+                  overflow: "auto",
+                  padding: "10px 14px 14px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 12,
+                },
+              },
+              panelSection(
+                { title: "Stats", hue: HUE.stats, collapsed: collapsed.has("stats"), onToggle: () => toggle("stats") },
+                [h("div", { key: "grid", style: { display: "flex", flexWrap: "wrap", gap: 6 } }, ...cells.map(([label, value]) => statCard(label, value, HUE.stats)))],
               ),
-              section("Active spec", data.rules, "No rules configured."),
-              section("Long-term memory", data.memory, "No durable entries yet."),
-              section(
-                "Recent operations",
-                (data.logs ?? []).map((entry) => `${entry.ts} · ${entry.tag} — ${entry.text}`),
-                "No recent log entries.",
+              panelSection(
+                {
+                  title: "Active spec",
+                  count: Array.isArray(data.rules) ? data.rules.length : 0,
+                  hue: HUE.spec,
+                  collapsed: collapsed.has("spec"),
+                  onToggle: () => toggle("spec"),
+                },
+                data.rules.length === 0
+                  ? [h("div", { key: "empty", style: { font: "400 11.5px/1.4 inherit", color: T.caption, padding: "2px" } }, "No rules configured.")]
+                  : data.rules.map((rule, index) => row(rule, HUE.spec, index)),
               ),
-              (data.warnings ?? []).length > 0 ? section("Warnings", data.warnings, "") : null,
+              panelSection(
+                {
+                  title: "Long-term memory",
+                  count: Array.isArray(data.memory) ? data.memory.length : 0,
+                  hue: HUE.memory,
+                  collapsed: collapsed.has("memory"),
+                  onToggle: () => toggle("memory"),
+                },
+                data.memory.length === 0
+                  ? [h("div", { key: "empty", style: { font: "400 11.5px/1.4 inherit", color: T.caption, padding: "2px" } }, "No durable entries yet.")]
+                  : data.memory.map((entry, index) => row(entry, HUE.memory, index)),
+              ),
+              panelSection(
+                {
+                  title: "Recent operations",
+                  count: Array.isArray(data.logs) ? data.logs.length : 0,
+                  hue: HUE.log,
+                  collapsed: collapsed.has("log"),
+                  onToggle: () => toggle("log"),
+                },
+                data.logs.length === 0
+                  ? [h("div", { key: "empty", style: { font: "400 11.5px/1.4 inherit", color: T.caption, padding: "2px" } }, "No recent log entries.")]
+                  : data.logs.map((entry, index) => row(`${entry.ts} · ${entry.tag} — ${entry.text}`, HUE.log, index)),
+              ),
+              (data.warnings ?? []).length > 0
+                ? panelSection(
+                    { title: "Warnings", count: data.warnings.length, hue: HUE.warn, collapsed: false, onToggle: () => {} },
+                    data.warnings.map((warning, index) => row(String(warning), HUE.warn, index)),
+                  )
+                : null,
             )
           : null,
       );
