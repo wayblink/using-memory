@@ -20,11 +20,30 @@ window.__ModuleLoader__.load({
     /** Latest client context, for the chip's click handler. */
     const ctxRef = { current: null };
 
-    /** Neutral, theme-following surfaces: no literal colours. */
-    const muted = "color-mix(in srgb, currentColor 62%, transparent)";
-    const faint = "color-mix(in srgb, currentColor 30%, transparent)";
-    const line = "color-mix(in srgb, currentColor 16%, transparent)";
-    const wash = "color-mix(in srgb, currentColor 6%, transparent)";
+    /** Host theme tokens, each with a neutral fallback so a rename degrades. */
+    const T = {
+      text: "var(--dsw-alias-label-primary, currentColor)",
+      text2: "var(--dsw-alias-label-secondary, color-mix(in srgb, currentColor 70%, transparent))",
+      text3: "var(--dsw-alias-label-tertiary, color-mix(in srgb, currentColor 52%, transparent))",
+      caption: "var(--dsw-alias-label-caption, color-mix(in srgb, currentColor 45%, transparent))",
+      base: "var(--dsw-alias-bg-base, transparent)",
+      layer1: "var(--dsw-alias-bg-layer-1, color-mix(in srgb, currentColor 4%, transparent))",
+      layer2: "var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 7%, transparent))",
+      card: "var(--dsw-alias-card-fill, color-mix(in srgb, currentColor 3%, transparent))",
+      border1: "var(--dsw-alias-border-l1, color-mix(in srgb, currentColor 10%, transparent))",
+      border2: "var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 16%, transparent))",
+      border3: "var(--dsw-alias-border-l3, color-mix(in srgb, currentColor 26%, transparent))",
+      hover: "var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 7%, transparent))",
+      accent: "var(--dsw-alias-brand-primary, currentColor)",
+      warn: "var(--dsw-alias-state-warn-primary, color-mix(in srgb, currentColor 55%, transparent))",
+      danger: "var(--dsw-alias-state-error-primary, color-mix(in srgb, currentColor 80%, transparent))",
+    };
+
+    // Older helpers in this file use these names; keep them as token aliases.
+    const muted = T.text2;
+    const faint = T.text3;
+    const line = T.border1;
+    const wash = T.layer1;
 
     const TAB_KIND = "umem-memory";
     const TAB_ID = "@wayblink/using-memory-dsh/panel";
