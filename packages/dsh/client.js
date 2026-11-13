@@ -144,6 +144,34 @@ window.__ModuleLoader__.load({
      * from `dsh-app://app/`, or with an SPA route already in `document.baseURI`;
      * trying each and taking the first that answers JSON covers all of them.
      */
+    /**
+     * A memory chip for the guide entry. The contract is
+     * `({ size?: number, className?: string })`; without an icon the guide draws
+     * its placeholder cube.
+     */
+    function MemoryGlyph({ size = 22, className } = {}) {
+      return h(
+        "svg",
+        {
+          width: size,
+          height: size,
+          viewBox: "0 0 24 24",
+          className,
+          "aria-hidden": true,
+          style: { display: "block" },
+        },
+        h("rect", { x: 6, y: 6, width: 12, height: 12, rx: 2.5, fill: "none", stroke: "currentColor", strokeWidth: 1.7 }),
+        h("rect", { x: 10, y: 10, width: 4, height: 4, rx: 1, fill: "currentColor" }),
+        h("path", {
+          d: "M9 3.5v2.5M12 3.5v2.5M15 3.5v2.5M9 18v2.5M12 18v2.5M15 18v2.5M3.5 9H6M3.5 12H6M3.5 15H6M18 9h2.5M18 12h2.5M18 15h2.5",
+          fill: "none",
+          stroke: "currentColor",
+          strokeWidth: 1.5,
+          strokeLinecap: "round",
+        }),
+      );
+    }
+
     function summaryUrls() {
       const bases = [];
       try { bases.push(document.baseURI); } catch { /* no document base */ }
@@ -461,6 +489,7 @@ window.__ModuleLoader__.load({
                 order: 61,
                 title: () => "Memory dashboard",
                 description: () => "Saved rules, memory index and recent operations",
+                icon: MemoryGlyph,
               },
             ],
           }),
