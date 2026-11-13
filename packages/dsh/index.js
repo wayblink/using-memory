@@ -416,8 +416,10 @@ export function apply(ctx, rowConfig = {}) {
   // the store, so one exact route answers it from the same CLI the tool uses.
   // The reduction happens here: the panel gets counts and bounded lists, never
   // the whole snapshot.
-  const webserver = ctx.get("webserver");
-  if (webserver !== undefined) {
+  // `ctx.get` is empty during apply; the route registers when the service is
+  // actually available, and stays dormant in a profile without a webserver.
+  ctx.inject(["webServer"], (scope) => {
+    const webServer = scope.webServer;
     /** @type {{ at: number, value: unknown }} */
     const cache = { at: 0, value: null };
 
@@ -466,7 +468,7 @@ export function apply(ctx, rowConfig = {}) {
     };
 
     ctx.effect(() =>
-      webserver.register({
+      webServer.register({
         kind: "exact",
         path: "/api/umem/summary",
         resource: async () => {
@@ -483,5 +485,5 @@ export function apply(ctx, rowConfig = {}) {
         },
       }),
     );
-  }
+  });
 }
