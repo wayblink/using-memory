@@ -166,7 +166,7 @@ def memory_protocol_reminder(host: str = "generic") -> str:
     The default is "generic" and its output is byte-identical to the pre-Pi
     version — the Codex and Claude adapters rely on that.
     """
-    if host == "pi":
+    if host in ("pi", "dsh"):
         return (
             "using-memory hook reminder: consider the using-memory skill for persisted context. "
             "Load memory only when it can change the answer. For writes, default toward recording "
@@ -470,7 +470,7 @@ def stop_gate_instruction(host: str = "generic") -> str:
     event list without re-implementing the wording. The wording itself stays
     here, in one language.
     """
-    if host == "pi":
+    if host in ("pi", "dsh"):
         return (
             "Before stopping, call the `umem` tool with action=write-log to record this turn"
         )

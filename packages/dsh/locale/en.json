@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Memory (umem)",
+    "description": "Persisted memory for the agent: the umem tool, the /umem command, and the session hooks that inject saved rules and recent operations, gate unrecorded work, and re-inject after compaction.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "记忆（umem）",
+    "description": "为 Agent 提供持久记忆：umem 工具、/umem 命令，以及会话钩子——注入已保存的规则与近期操作、对未记录的工作做写入门禁、压缩后重新注入。",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,6 +1,6 @@
 # using-memory
 
-`using-memory` is a memory-management skill for Codex, Claude Code and Pi. It stores cross-session memory and operation history in a Git-managed Markdown repo, with every memory file scoped under a configured namespace. The `umem` CLI (`scripts/memory_tool.py`) provides loading, writing, document indexing, and a health dashboard.
+`using-memory` is a memory-management skill for Codex, Claude Code, Pi and DeepSeek Harness. It stores cross-session memory and operation history in a Git-managed Markdown repo, with every memory file scoped under a configured namespace. The `umem` CLI (`scripts/memory_tool.py`) provides loading, writing, document indexing, and a health dashboard.
 
 The project goal is to make agents load durable memory only when cross-session context is useful, then route new information to the right place instead of mixing preferences, facts, temporary logs, and structured documents together.
 
@@ -136,11 +136,14 @@ You can target a single host, or install by copying:
 ./scripts/link.sh codex
 ./scripts/link.sh claude-code
 ./scripts/link.sh pi            # Pi extension + skill package
+./scripts/link.sh dsh           # DeepSeek Harness skill link + bundle location
 ./scripts/install.sh both       # Codex and Claude Code
-./scripts/install.sh all        # Codex, Claude Code and Pi
+./scripts/install.sh all        # Codex, Claude Code, Pi and DSH
 ```
 
 Pi takes a different shape: `packages/pi` is a Pi package (an `umem` tool, a `/umem` command and the session hooks), linked into `<agent-dir>/extensions/umem` and `<agent-dir>/skills/umem` rather than into a skill tree. See [references/pi-integration.md](references/pi-integration.md).
+
+DeepSeek Harness takes a third shape: `packages/dsh` is a DSH bundle (the same `umem` tool and `/umem` command, plus listeners on the host's own events), and its skill reaches DSH through `~/.agents/skills/using-memory`. `scripts/link.sh dsh` exposes the skill and prints the bundle directory; add that directory in DSH's plugin manager (**Plugins** → **Add plugin**). See [references/dsh-integration.md](references/dsh-integration.md).
 
 Use `link.sh codex` for day-to-day development: Codex reads this checkout through a symlink, so edits to `SKILL.md`, scripts, hooks, and docs are live after a new Codex session starts. Use `install.sh codex` for a copied install when you want Codex isolated from the working tree.
 
@@ -347,5 +350,6 @@ See [web/README.md](web/README.md) for pages, architecture, API remote behavior,
 - [references/startup-and-write-rules.md](references/startup-and-write-rules.md): runtime load order, docs matching, write routing, and failure degradation.
 - [references/machine-setup.md](references/machine-setup.md): Codex, Claude Code and Pi installation, startup wiring, new-machine setup, and smoke tests.
 - [references/pi-integration.md](references/pi-integration.md): the Pi extension — event mapping, the write gate and its latch, `/umem web`, configuration, and troubleshooting.
+- [references/dsh-integration.md](references/dsh-integration.md): the DeepSeek Harness bundle — event mapping, the per-session gate, injection limits, configuration, and troubleshooting.
 - [web/README.md](web/README.md): optional local web browser for the memory repo.
 - [examples/memory-repo/](examples/memory-repo/): sample memory repo content.

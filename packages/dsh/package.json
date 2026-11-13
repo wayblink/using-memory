@@ -1,0 +1,73 @@
+{
+  "name": "@wayblink/using-memory-dsh",
+  "version": "0.1.0",
+  "description": "DeepSeek Harness bundle for using-memory — the umem tool, /umem command, and the session hooks DSH's event model can carry",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "keywords": [
+    "dsh-plugin",
+    "dsh-bundle",
+    "agent-skill",
+    "memory",
+    "umem"
+  ],
+  "author": "wayblink",
+  "homepage": "https://github.com/wayblink/using-memory#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wayblink/using-memory.git"
+  },
+  "bugs": {
+    "url": "https://github.com/wayblink/using-memory/issues"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "src",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "docs"
+  ],
+  "engines": {
+    "dsh": ">=0.2.2-rc.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-agent": "*",
+    "@deepseek-ai/dsh-commands": "*",
+    "@deepseek-ai/dsh-llm": "*",
+    "@deepseek-ai/dsh-session": "*",
+    "@deepseek-ai/dsh-tools": "*"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-agent": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-commands": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-llm": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-session": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    }
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

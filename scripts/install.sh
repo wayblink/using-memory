@@ -40,6 +40,9 @@ print_hook_next_steps() {
  echo "  Pi: no hook table to edit — the extension registers its own handlers."
  echo "    extension: ${agent_dir}/extensions/umem/index.ts"
  echo "    skill:     ${agent_dir}/skills/umem/SKILL.md"
+ echo "  DeepSeek Harness: no hook table either — the bundle registers tool, command and listeners."
+ echo "    bundle:  ${HERE}/packages/dsh"
+ echo "    skill:   ${DSH_AGENT_SKILLS:-$HOME/.agents/skills}/using-memory"
  echo "Rerun scripts/install.sh or scripts/link.sh after updates so new hook helpers are deployed."
 }
 
@@ -66,6 +69,25 @@ EOF
   *) echo "  NOTE: $bindir is not on PATH. Add it, then run 'umem --help':"
      echo "        export PATH=\"$bindir:\$PATH\"" ;;
  esac
+}
+
+# DeepSeek Harness discovers agent skills from ~/.agents/skills and installs
+# plugin bundles through its own profile manager, so this target exposes the
+# skill and names the bundle directory to add. The bundle must stay in the
+# checkout: DSH links the directory into the profile, and a copy would pin a
+# stale snapshot of the CLI path.
+install_dsh() {
+ local agent_skills="${DSH_AGENT_SKILLS:-$HOME/.agents/skills}"
+ local pkg="$HERE/packages/dsh"
+ if [ ! -d "$pkg" ]; then
+  echo "missing DSH bundle: $pkg" >&2
+  exit 2
+ fi
+ mkdir -p "$agent_skills"
+ ln -sfn "$HERE" "$agent_skills/using-memory"
+ echo "Exposed DSH skill: $agent_skills/using-memory -> $HERE"
+ echo "Install the bundle in DSH: Plugins > Add plugin > $pkg"
+ echo "  (or: dsh plugin --profile <name> add $pkg, when the profile is not app-managed)"
 }
 
 install_host() {
@@ -158,6 +180,10 @@ case "$HOST" in
  install_pi
  UMEM_TARGET="$HERE"
  ;;
+ dsh)
+ install_dsh
+ UMEM_TARGET="$HERE"
+ ;;
  both)
  install_host "codex" "${CODEX_HOME:-$HOME/.codex}/skills/using-memory"
  install_host "claude-code" "${CLAUDE_HOME:-$HOME/.claude}/skills/using-memory"
@@ -167,10 +193,11 @@ case "$HOST" in
  install_host "codex" "${CODEX_HOME:-$HOME/.codex}/skills/using-memory"
  install_host "claude-code" "${CLAUDE_HOME:-$HOME/.claude}/skills/using-memory"
  install_pi
+ install_dsh
  UMEM_TARGET="${CLAUDE_HOME:-$HOME/.claude}/skills/using-memory"
  ;;
  *)
- echo "Usage: $0 [codex|claude-code|pi|both|all]" >&2
+ echo "Usage: $0 [codex|claude-code|pi|dsh|both|all]" >&2
  exit 2
  ;;
 esac

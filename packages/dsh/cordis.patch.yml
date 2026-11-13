@@ -1,0 +1,7 @@
+# using-memory for DeepSeek Harness: the umem tool, the /umem command, and the
+# session hooks DSH's event model can carry (start-of-session snapshot, write
+# gate at turn end, re-injection after compaction).
+- insert:
+    - id: umem
+      name: '@wayblink/using-memory-dsh'
+      config: {}

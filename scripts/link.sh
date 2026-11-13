@@ -40,6 +40,9 @@ print_hook_next_steps() {
  echo "  Pi: no hook table to edit — the extension registers its own handlers."
  echo "    extension: ${agent_dir}/extensions/umem/index.ts"
  echo "    skill:     ${agent_dir}/skills/umem/SKILL.md"
+ echo "  DeepSeek Harness: no hook table either — the bundle registers tool, command and listeners."
+ echo "    bundle:  ${HERE}/packages/dsh"
+ echo "    skill:   ${DSH_AGENT_SKILLS:-$HOME/.agents/skills}/using-memory"
  echo "Rerun scripts/install.sh or scripts/link.sh after updates so new hook helpers are deployed."
 }
 
@@ -107,6 +110,22 @@ link_pi() {
  ln -sfn "$HERE" "$agent_dir/skills/umem"
 }
 
+# DSH reads agent skills from ~/.agents/skills and installs plugin bundles
+# through its own profile manager, which links this directory itself. Exposing
+# the skill is the part a shell script can do; the bundle stays in the checkout.
+link_dsh() {
+ local agent_skills="${DSH_AGENT_SKILLS:-$HOME/.agents/skills}"
+ local pkg="$HERE/packages/dsh"
+ if [ ! -d "$pkg" ]; then
+  echo "missing DSH bundle: $pkg" >&2
+  exit 2
+ fi
+ mkdir -p "$agent_skills"
+ ln -sfn "$HERE" "$agent_skills/using-memory"
+ echo "Linked DSH skill: $agent_skills/using-memory -> $HERE"
+ echo "Bundle to add in DSH: $pkg"
+}
+
 case "$HOST" in
  codex)
  link_host "codex" "${CODEX_HOME:-$HOME/.codex}/skills/using-memory"
@@ -117,6 +136,9 @@ case "$HOST" in
  pi)
  link_pi
  ;;
+ dsh)
+ link_dsh
+ ;;
  both)
  link_host "codex" "${CODEX_HOME:-$HOME/.codex}/skills/using-memory"
  link_host "claude-code" "${CLAUDE_HOME:-$HOME/.claude}/skills/using-memory"
@@ -125,9 +147,10 @@ case "$HOST" in
  link_host "codex" "${CODEX_HOME:-$HOME/.codex}/skills/using-memory"
  link_host "claude-code" "${CLAUDE_HOME:-$HOME/.claude}/skills/using-memory"
  link_pi
+ link_dsh
  ;;
  *)
- echo "Usage: $0 [codex|claude-code|pi|both|all]" >&2
+ echo "Usage: $0 [codex|claude-code|pi|dsh|both|all]" >&2
  exit 2
  ;;
 esac
