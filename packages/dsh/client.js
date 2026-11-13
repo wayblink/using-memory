@@ -139,8 +139,55 @@ window.__ModuleLoader__.load({
 
     /* --------------------------------- data ---------------------------------- */
 
-    function summaryUrl() {
-      return new URL("api/umem/summary", document.baseURI).toString();
+    /**
+     * Candidate URLs for the host route. The app may be served from a sub-path,
+     * from `dsh-app://app/`, or with an SPA route already in `document.baseURI`;
+     * trying each and taking the first that answers JSON covers all of them.
+     */
+    function summaryUrls() {
+      const bases = [];
+      try { bases.push(document.baseURI); } catch { /* no document base */ }
+      try { if (location.origin && location.origin !== "null") bases.push(`${location.origin}/`); } catch { /* no origin */ }
+      try { bases.push(location.href); } catch { /* no location */ }
+      const candidates = [];
+      for (const base of bases) {
+        try {
+          candidates.push(new URL("api/umem/summary", base).toString());
+        } catch {
+          // An unusable base contributes no candidate.
+        }
+      }
+      try {
+        candidates.push(new URL("/api/umem/summary", location.origin).toString());
+      } catch {
+        // `file:` and similar origins have no usable origin.
+      }
+      return [...new Set(candidates)];
+    }
+
+    async function readSummaryJson() {
+      const tried = [];
+      for (const url of summaryUrls()) {
+        tried.push(url);
+        try {
+          const response = await fetch(url, { headers: { accept: "application/json" } });
+          const text = await response.text();
+          let body;
+          try {
+            body = JSON.parse(text);
+          } catch {
+            continue;
+          }
+          if (body && typeof body === "object" && body.error) {
+            return { ok: false, error: String(body.error), tried };
+          }
+          if (!response.ok) continue;
+          return { ok: true, body, tried };
+        } catch {
+          // Try the next candidate.
+        }
+      }
+      return { ok: false, error: `no candidate answered JSON; tried ${tried.join(", ")}`, tried };
     }
 
     function useSummary() {
@@ -150,18 +197,13 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         let alive = true;
         const read = async () => {
-          try {
-            const response = await fetch(summaryUrl(), { headers: { accept: "application/json" } });
-            const body = await response.json();
-            if (!alive) return;
-            if (!response.ok || body.error) {
-              setState({ status: "error", data: null, error: String(body.error ?? response.status), at: null });
-              return;
-            }
-            setState({ status: "ready", data: body, error: null, at: Date.now() });
-          } catch (error) {
-            if (alive) setState({ status: "error", data: null, error: String(error), at: null });
+          const result = await readSummaryJson();
+          if (!alive) return;
+          if (!result.ok) {
+            setState({ status: "error", data: null, error: result.error, at: null });
+            return;
           }
+          setState({ status: "ready", data: result.body, error: null, at: Date.now() });
         };
         void read();
         const timer = setInterval(read, 30_000);
