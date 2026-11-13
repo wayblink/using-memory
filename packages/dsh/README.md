@@ -33,9 +33,10 @@ The bundle is a normal DSH bundle: `package.json` declares
 
 ## Visualization
 
-`client.js` registers a DSH Tool view for `umem`: `status` renders as a stat grid,
-`load` as a section summary, other verbs as a compact card. Plain JS, no build
-step; data comes from the call's own arguments and result.
+`client.js` ships three surfaces: a Tool view for `umem` calls (`status` as a stat
+grid, `load` as a section summary), a right-Sidebar `Memory` panel tab, and a
+composer chip with the memory-entry count that opens it. The panel and chip read
+the bundle's own `GET /api/umem/summary` route. Plain JS, no build step.
 
 ## Tests
 

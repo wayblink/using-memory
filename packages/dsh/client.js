@@ -1,12 +1,14 @@
 /**
  * Browser half of the using-memory bundle.
  *
- * Registers one atomic Tool view for the `umem` tool. `status` results become a
- * stat grid, `load` results a section summary, everything else the CLI's own
- * text — all read from the transcript, so no Host round trip and no second copy
- * of the memory logic.
+ * Three surfaces:
+ *  - a Tool view for `umem` calls: `status` becomes a stat grid, `load` a
+ *    section summary, everything else a card with the CLI's own text;
+ *  - a right-Sidebar panel tab (`umem-memory`) with the live dashboard, the
+ *    active rules, the memory index and the recent log;
+ *  - a composer chip with the memory-entry count that opens that panel.
  *
- * Plain JS on purpose: the browser module table supplies React, so a bundle
+ * Plain JS on purpose: the browser module table supplies React, so a DSH bundle
  * needs no build step to ship a client plugin.
  */
 window.__ModuleLoader__.load({
@@ -14,6 +16,9 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require("react");
     const h = React.createElement;
+    const { useCallback, useEffect, useState } = React;
+    /** Latest client context, for the chip's click handler. */
+    const ctxRef = { current: null };
 
     /** Neutral, theme-following surfaces: no literal colours. */
     const muted = "color-mix(in srgb, currentColor 62%, transparent)";
@@ -21,30 +26,10 @@ window.__ModuleLoader__.load({
     const line = "color-mix(in srgb, currentColor 16%, transparent)";
     const wash = "color-mix(in srgb, currentColor 6%, transparent)";
 
-    function textOf(value) {
-      if (typeof value === "string") return value;
-      if (!Array.isArray(value)) return "";
-      let out = "";
-      for (const block of value) {
-        if (block && block.type === "text" && typeof block.text === "string") {
-          out += (out === "" ? "" : "\n") + block.text;
-        }
-      }
-      return out;
-    }
+    const TAB_KIND = "umem-memory";
+    const TAB_ID = "@wayblink/using-memory-dsh/panel";
 
-    function argsOf(props) {
-      const block = props && props.block;
-      if (!block) return {};
-      if (typeof block.argsRaw === "string") {
-        try {
-          return JSON.parse(block.argsRaw);
-        } catch {
-          return {};
-        }
-      }
-      return {};
-    }
+    /* ------------------------------- rendering ------------------------------- */
 
     function chip(text, strong) {
       return h(
@@ -88,6 +73,37 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function section(title, rows, empty) {
+      return h(
+        "div",
+        { style: { display: "flex", flexDirection: "column", gap: 4, marginTop: 10 } },
+        h("div", { style: { font: "600 11px/1.2 inherit", color: muted, letterSpacing: "0.04em", textTransform: "uppercase" } }, title),
+        rows.length === 0
+          ? h("div", { style: { font: "400 12px/1.4 inherit", color: faint } }, empty)
+          : h(
+              "div",
+              { style: { display: "flex", flexDirection: "column", gap: 3 } },
+              ...rows.map((text, index) =>
+                h(
+                  "div",
+                  {
+                    key: String(index),
+                    style: {
+                      font: "400 12px/1.45 inherit",
+                      padding: "4px 6px",
+                      borderRadius: 6,
+                      background: wash,
+                      border: `1px solid ${line}`,
+                      overflowWrap: "anywhere",
+                    },
+                  },
+                  text,
+                ),
+              ),
+            ),
+      );
+    }
+
     function output(text) {
       const lines = text.split("\n");
       const shown = lines.slice(0, 24);
@@ -109,6 +125,194 @@ window.__ModuleLoader__.load({
         },
         shown.join("\n") + (lines.length > shown.length ? "\n…" : ""),
       );
+    }
+
+    function header(action, extra) {
+      return h(
+        "div",
+        { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
+        h("span", { style: { font: "600 12px/1.2 inherit" } }, "memory"),
+        chip(action ? String(action) : "umem", true),
+        ...extra,
+      );
+    }
+
+    /* --------------------------------- data ---------------------------------- */
+
+    function summaryUrl() {
+      return new URL("api/umem/summary", document.baseURI).toString();
+    }
+
+    function useSummary() {
+      const [state, setState] = useState({ status: "loading", data: null, error: null, at: null });
+      const [nonce, setNonce] = useState(0);
+      const refresh = useCallback(() => setNonce((value) => value + 1), []);
+      useEffect(() => {
+        let alive = true;
+        const read = async () => {
+          try {
+            const response = await fetch(summaryUrl(), { headers: { accept: "application/json" } });
+            const body = await response.json();
+            if (!alive) return;
+            if (!response.ok || body.error) {
+              setState({ status: "error", data: null, error: String(body.error ?? response.status), at: null });
+              return;
+            }
+            setState({ status: "ready", data: body, error: null, at: Date.now() });
+          } catch (error) {
+            if (alive) setState({ status: "error", data: null, error: String(error), at: null });
+          }
+        };
+        void read();
+        const timer = setInterval(read, 30_000);
+        return () => {
+          alive = false;
+          clearInterval(timer);
+        };
+      }, [nonce]);
+      return { ...state, refresh };
+    }
+
+    function countOf(data) {
+      return data && Array.isArray(data.memory) ? data.memory.length : 0;
+    }
+
+    /* --------------------------------- panel --------------------------------- */
+
+    function MemoryPanel() {
+      const { status, data, error, at, refresh } = useSummary();
+      const lifetime = data && data.stats && typeof data.stats.lifetime === "object" ? data.stats.lifetime : {};
+      return h(
+        "div",
+        { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0, padding: "10px 12px", gap: 6 } },
+        h(
+          "div",
+          { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" } },
+          h("span", { style: { font: "600 13px/1.2 inherit" } }, "Memory"),
+          data && data.mode ? chip(data.mode) : null,
+          at !== null ? h("span", { style: { font: "400 11px/1 inherit", color: faint } }, new Date(at).toLocaleTimeString()) : null,
+          h("span", { style: { flex: "1 1 auto" } }),
+          h(
+            "button",
+            {
+              type: "button",
+              onClick: refresh,
+              title: "Refresh memory",
+              style: {
+                font: "500 11px/1 inherit",
+                padding: "4px 8px",
+                borderRadius: 6,
+                border: `1px solid ${line}`,
+                background: wash,
+                color: "inherit",
+                cursor: "pointer",
+              },
+            },
+            "Refresh",
+          ),
+        ),
+        status === "loading" ? h("div", { style: { font: "400 12px/1.4 inherit", color: muted } }, "Reading memory…") : null,
+        status === "error"
+          ? h(
+              "div",
+              { style: { font: "400 12px/1.4 inherit", color: muted } },
+              `Could not read memory: ${error}`,
+              h("div", { style: { marginTop: 4, color: faint } }, "The panel reads /api/umem/summary from the plugin's host route."),
+            )
+          : null,
+        status === "ready"
+          ? h(
+              "div",
+              { style: { flex: "1 1 auto", minHeight: 0, overflow: "auto" } },
+              h(
+                "div",
+                { style: { display: "flex", flexWrap: "wrap", gap: 6 } },
+                ...[
+                  ["sessions", lifetime.sessions],
+                  ["log entries", lifetime.log_entries_user],
+                  ["human turns", lifetime.cumulative_human_turns],
+                  ["gate fires", lifetime.stop_blocks],
+                  ["docs", data.docs],
+                ]
+                  .filter(([, value]) => typeof value === "number")
+                  .map(([label, value]) => stat(label, value)),
+              ),
+              section("Active spec", data.rules, "No rules configured."),
+              section("Long-term memory", data.memory, "No durable entries yet."),
+              section(
+                "Recent operations",
+                (data.logs ?? []).map((entry) => `${entry.ts} · ${entry.tag} — ${entry.text}`),
+                "No recent log entries.",
+              ),
+              (data.warnings ?? []).length > 0 ? section("Warnings", data.warnings, "") : null,
+            )
+          : null,
+      );
+    }
+
+    /* ---------------------------------- chip --------------------------------- */
+
+    function MemoryChip() {
+      const { status, data } = useSummary();
+      const open = useCallback(() => {
+        try {
+          ctxRef.current.sidebarRight.openTab(TAB_KIND);
+        } catch (error) {
+          console.warn("[umem] could not open the memory panel", error);
+        }
+      }, []);
+      if (status !== "ready") return null;
+      const facts = countOf(data);
+      return h(
+        "button",
+        {
+          type: "button",
+          onClick: open,
+          title: "Open the memory dashboard",
+          style: {
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            margin: "0 0 6px 2px",
+            padding: "3px 8px",
+            borderRadius: 999,
+            border: `1px solid ${line}`,
+            background: wash,
+            color: "inherit",
+            font: "500 11px/1.2 inherit",
+            cursor: "pointer",
+          },
+        },
+        h("span", { style: { color: muted } }, "memory"),
+        h("span", null, `${facts} facts`),
+      );
+    }
+
+    /* -------------------------------- tool view ------------------------------- */
+
+    function textOf(value) {
+      if (typeof value === "string") return value;
+      if (!Array.isArray(value)) return "";
+      let out = "";
+      for (const block of value) {
+        if (block && block.type === "text" && typeof block.text === "string") {
+          out += (out === "" ? "" : "\n") + block.text;
+        }
+      }
+      return out;
+    }
+
+    function argsOf(props) {
+      const block = props && props.block;
+      if (!block) return {};
+      if (typeof block.argsRaw === "string") {
+        try {
+          return JSON.parse(block.argsRaw);
+        } catch {
+          return {};
+        }
+      }
+      return {};
     }
 
     function statsView(stats) {
@@ -146,16 +350,6 @@ window.__ModuleLoader__.load({
         stat("log entries", logs),
         stat("docs", docs),
         ...warnings.slice(0, 3).map((warning) => chip(String(warning))),
-      );
-    }
-
-    function header(action, extra) {
-      return h(
-        "div",
-        { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
-        h("span", { style: { font: "600 12px/1.2 inherit" } }, "memory"),
-        chip(action ? String(action) : "umem", true),
-        ...extra,
       );
     }
 
@@ -211,10 +405,38 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ["slots"],
+      inject: ["slots", "sidebarRight", "sidebarRightTabs"],
       apply(ctx) {
-        ctx.slots.inject("tool.call.toolview", () =>
-          ctx.slots.register({ name: "tool.call.toolview", key: "umem" }, UmemView),
+        ctxRef.current = ctx;
+        ctx.effect(() =>
+          ctx.sidebarRightTabs.register({
+            id: TAB_ID,
+            kind: TAB_KIND,
+            title: () => "Memory",
+            guide: [
+              {
+                id: "umem-panel",
+                order: 61,
+                title: () => "Memory dashboard",
+                description: () => "Saved rules, memory index and recent operations",
+              },
+            ],
+          }),
+        );
+        ctx.effect(() =>
+          ctx.slots.inject("sidebar.right.pane.tab", () =>
+            ctx.slots.register({ name: "sidebar.right.pane.tab", key: TAB_ID }, MemoryPanel),
+          ),
+        );
+        ctx.effect(() =>
+          ctx.slots.inject("conversation.composer.dock", () =>
+            ctx.slots.register({ name: "conversation.composer.dock", id: "umem-chip", order: 21 }, MemoryChip),
+          ),
+        );
+        ctx.effect(() =>
+          ctx.slots.inject("tool.call.toolview", () =>
+            ctx.slots.register({ name: "tool.call.toolview", key: "umem" }, UmemView),
+          ),
         );
       },
     };

@@ -18,13 +18,18 @@ model instead of a settle hook.
 ## Visualization
 
 The bundle also ships a browser half (`client.js`, declared through `dsh.client`).
-It registers one atomic Tool view for the `umem` tool: a `status` result becomes
-a stat grid (sessions, log entries, human turns, gate fires, gate ratio), a
-`load` result becomes a section summary (spec sources, memory entries, log
-entries, docs, warnings), and everything else renders as a compact card with the
-CLI's own text. The view reads only the call's arguments and result — the
-transcript is the source — so there is no Host round trip and no second copy of
-the memory logic.
+- **Tool view** — `status` becomes a stat grid (sessions, log entries, human
+  turns, gate fires, gate ratio), `load` becomes a section summary (spec sources,
+  memory entries, log entries, docs, warnings), everything else a card with the
+  CLI's own text.
+- **Right-Sidebar panel** — a `Memory` page tab (`umem-memory`) with the dashboard
+  stats, the active spec rules, the memory index, the recent log and any warnings.
+  It is listed in the Sidebar guide as well.
+- **Composer chip** — `memory N facts`, opening the panel.
+
+The panel and chip read one Host route, `GET /api/umem/summary`, which runs
+`status` and a bounded `load` and reduces them to counts plus short lists (at most
+20 rules, 20 memory rows, 20 log entries), cached for ten seconds.
 
 It is plain JS on purpose: the browser module table supplies React, so a DSH
 bundle needs no build step. A page refresh after installation is enough.

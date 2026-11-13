@@ -29,7 +29,7 @@ import { loadDshConfig, resolveConfigPath } from "./src/config.js";
 import { renderGuidance, resolveGuidance } from "./src/guidance.js";
 import { pythonExecutable, resolveMemoryTool, resolveRepoName } from "./src/resolve.js";
 import { loadHookCopy, runMemoryTool } from "./src/runtime.js";
-import { renderSnapshot } from "./src/snapshot.js";
+import { memoryIndex, renderSnapshot, ruleLines } from "./src/snapshot.js";
 import { isMemoryWrite, renderGateReason, shouldFireGate } from "./src/turns.js";
 
 export const name = "umem";
@@ -409,4 +409,79 @@ export function apply(ctx, rowConfig = {}) {
         ctx.logger?.warn?.(`[umem] post-compaction injection failed: ${String(error)}`);
       });
   });
+
+  /* ------------------------------ web panel data ----------------------------- */
+
+  // The browser half (client.js) renders a memory panel; the browser cannot read
+  // the store, so one exact route answers it from the same CLI the tool uses.
+  // The reduction happens here: the panel gets counts and bounded lists, never
+  // the whole snapshot.
+  const webserver = ctx.get("webserver");
+  if (webserver !== undefined) {
+    /** @type {{ at: number, value: unknown }} */
+    const cache = { at: 0, value: null };
+
+    const readSummary = async () => {
+      if (Date.now() - cache.at < 10_000 && cache.value !== null) return cache.value;
+      const statsResult = await run(["status", "--json"], undefined);
+      let stats = null;
+      try {
+        stats = JSON.parse(statsResult.stdout);
+      } catch {
+        stats = null;
+      }
+      const loadResult = await run(["load", "--json", "--brief", "--log-days", "2"], undefined, SNAPSHOT_TIMEOUT_MS);
+      /** @type {any} */
+      let snapshot = null;
+      try {
+        snapshot = JSON.parse(loadResult.stdout);
+      } catch {
+        snapshot = null;
+      }
+      const rules = [];
+      for (const doc of snapshot?.preferences ?? []) {
+        for (const line of ruleLines(doc)) {
+          if (rules.length < 20) rules.push(line);
+        }
+      }
+      const memory = memoryIndex(snapshot?.durable_memory ?? [], null).slice(0, 20);
+      const logs = (snapshot?.log_entries ?? []).slice(0, 20).map((entry) => ({
+        ts: typeof entry.ts === "string" ? entry.ts : "",
+        tag: typeof entry.tag === "string" ? entry.tag : "",
+        text: String(entry.text ?? "").replace(/\s+/g, " ").slice(0, 240),
+      }));
+      const value = {
+        at: new Date().toISOString(),
+        stats,
+        mode: typeof snapshot?.mode === "string" ? snapshot.mode : null,
+        rules,
+        memory,
+        logs,
+        docs: Array.isArray(snapshot?.docs_index) ? snapshot.docs_index.length : 0,
+        warnings: (snapshot?.warnings ?? []).slice(0, 5),
+      };
+      cache.at = Date.now();
+      cache.value = value;
+      return value;
+    };
+
+    ctx.effect(() =>
+      webserver.register({
+        kind: "exact",
+        path: "/api/umem/summary",
+        resource: async () => {
+          try {
+            return new Response(JSON.stringify(await readSummary()), {
+              headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+            });
+          } catch (error) {
+            return new Response(
+              JSON.stringify({ error: error instanceof Error ? error.message : String(error) }),
+              { status: 500, headers: { "content-type": "application/json; charset=utf-8" } },
+            );
+          }
+        },
+      }),
+    );
+  }
 }
