@@ -15,6 +15,20 @@ model instead of a settle hook.
 | write gate | `agent/turn-stopping` + `agent.steer` | Keeps the turn open when N turns of substantial work went unrecorded |
 | compaction | `compaction/end` session event | Re-injects the reminder and snapshot after a compaction dropped messages |
 
+## Visualization
+
+The bundle also ships a browser half (`client.js`, declared through `dsh.client`).
+It registers one atomic Tool view for the `umem` tool: a `status` result becomes
+a stat grid (sessions, log entries, human turns, gate fires, gate ratio), a
+`load` result becomes a section summary (spec sources, memory entries, log
+entries, docs, warnings), and everything else renders as a compact card with the
+CLI's own text. The view reads only the call's arguments and result — the
+transcript is the source — so there is no Host round trip and no second copy of
+the memory logic.
+
+It is plain JS on purpose: the browser module table supplies React, so a DSH
+bundle needs no build step. A page refresh after installation is enough.
+
 ## Configuration
 
 The bundle reads the same `config.yaml` as the hooks, so both stay in step. It

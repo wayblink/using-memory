@@ -31,6 +31,12 @@ The bundle is a normal DSH bundle: `package.json` declares
   keeps the turn open once and asks for a log entry.
 - Compaction — re-injects the reminder and snapshot after a compaction dropped messages.
 
+## Visualization
+
+`client.js` registers a DSH Tool view for `umem`: `status` renders as a stat grid,
+`load` as a section summary, other verbs as a compact card. Plain JS, no build
+step; data comes from the call's own arguments and result.
+
 ## Tests
 
 ```bash
