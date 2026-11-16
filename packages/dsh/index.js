@@ -43,6 +43,10 @@ const SECTION_NAME = "tool:umem";
 const SECTION_ORDER = 150;
 const SNAPSHOT_TIMEOUT_MS = 15_000;
 const STATUS_TIMEOUT_MS = 10_000;
+const DOC_TIMEOUT_MS = 15_000;
+/** Longest document body the panel receives; a preview, not a file transfer. */
+const DOC_TEXT_LIMIT = 12_000;
+const DOC_CACHE_TTL_MS = 60_000;
 
 /**
  * Cap on the model-facing tool result. A bare `load` can return hundreds of
@@ -415,11 +419,13 @@ export function apply(ctx, rowConfig = {}) {
   /* ------------------------------ web panel data ----------------------------- */
 
   // The browser half (client.js) renders a memory panel; the browser cannot read
-  // the store, so one exact route answers it from the same CLI the tool uses.
+  // the store, so two exact routes answer it from the same CLI the tool uses:
+  // `/summary` (rules, document catalogue, MEMORY index) and `/doc` (one
+  // document's body, fetched when its row is opened).
   // The reduction lives in src/summary.js: exact totals first, then bounded
   // previews, so a count can never become an artefact of the preview limit.
-  // `ctx.get` is empty during apply; the route registers when the service is
-  // actually available, and stays dormant in a profile without a webserver.
+  // `ctx.get` is empty during apply; the routes register when the service is
+  // actually available, and stay dormant in a profile without a webserver.
   ctx.inject(["webServer"], (scope) => {
     const webServer = scope.webServer;
     /**
@@ -450,20 +456,97 @@ export function apply(ctx, rowConfig = {}) {
       return inflight;
     };
 
+    /**
+     * Document bodies, cached per path. A click is one CLI call; the same click
+     * twice, or two clients on the same document, should not run it twice.
+     * @type {Map<string, { at: number, value: unknown }>}
+     */
+    const docs = new Map();
+
+    const readDoc = async (name) => {
+      const hit = docs.get(name);
+      if (hit !== undefined && Date.now() - hit.at < DOC_CACHE_TTL_MS) return hit.value;
+      const { code, stdout, output } = await run(
+        ["load", "--json", "--brief", "--doc", name],
+        undefined,
+        DOC_TIMEOUT_MS,
+      );
+      if (code !== 0) throw new Error(output.slice(0, 240));
+      /** @type {any} */
+      let parsed = null;
+      try {
+        parsed = JSON.parse(stdout);
+      } catch {
+        throw new Error("umem load --doc did not return JSON");
+      }
+      const hits = Array.isArray(parsed?.doc_hits) ? parsed.doc_hits : [];
+      const entry = hits.find((item) => item?.metadata?.path === name) ?? hits[0];
+      if (entry === undefined) throw new Error(`no document named ${name}`);
+      const metadata = entry.metadata ?? {};
+      const content = String(entry.content ?? "");
+      const value = {
+        path: String(metadata.path ?? name),
+        title: String(metadata.title ?? ""),
+        type: String(metadata.type ?? ""),
+        modified: String(metadata.modified ?? "").slice(0, 10),
+        projects: Array.isArray(metadata.projects) ? metadata.projects.map(String) : [],
+        tags: Array.isArray(metadata.tags) ? metadata.tags.map(String) : [],
+        summary: String(metadata.summary ?? ""),
+        content: content.slice(0, DOC_TEXT_LIMIT),
+        truncated: content.length > DOC_TEXT_LIMIT,
+      };
+      docs.set(name, { at: Date.now(), value });
+      // A panel session opens a handful of documents; keeping the map at a
+      // page of them bounds memory without an eviction policy to reason about.
+      if (docs.size > 24) {
+        const oldest = docs.keys().next().value;
+        if (oldest !== undefined) docs.delete(oldest);
+      }
+      return value;
+    };
+
+    /** @param {unknown} value @param {number} [status] */
+    const jsonResponse = (value, status = 200) =>
+      new Response(JSON.stringify(value), {
+        status,
+        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+      });
+
+    const failure = (error, status = 500) =>
+      jsonResponse({ error: error instanceof Error ? error.message : String(error) }, status);
+
     ctx.effect(() =>
       webServer.register({
         kind: "exact",
         path: "/api/umem/summary",
         resource: async () => {
           try {
-            return new Response(JSON.stringify(await readSummary()), {
-              headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
-            });
+            return jsonResponse(await readSummary());
           } catch (error) {
-            return new Response(
-              JSON.stringify({ error: error instanceof Error ? error.message : String(error) }),
-              { status: 500, headers: { "content-type": "application/json; charset=utf-8" } },
-            );
+            return failure(error);
+          }
+        },
+      }),
+    );
+
+    ctx.effect(() =>
+      webServer.register({
+        kind: "exact",
+        path: "/api/umem/doc",
+        resource: async (request) => {
+          try {
+            const name = new URL(request.url).searchParams.get("path") ?? "";
+            // The CLI validates the name too; rejecting the obvious escapes here
+            // keeps a malformed request from spawning a process at all.
+            if (name === "" || name.startsWith("/") || name.includes("..") || name.includes("\\")) {
+              return failure("invalid document path", 400);
+            }
+            return jsonResponse(await readDoc(name));
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            // A name that matches nothing in the index is the caller's mistake,
+            // not a broken store.
+            return failure(message, message.startsWith("no document named") ? 404 : 500);
           }
         },
       }),

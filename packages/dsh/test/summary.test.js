@@ -23,23 +23,31 @@ function memoryDoc(n) {
   return lines.join("\n");
 }
 
-const SPEC = ["# SPEC.md", "", "Rules for this project.", "", "- never force-push main", "- keep replies in Chinese"].join(
-  "\n",
-);
+const SPEC = "# SPEC.md\n\nRules for this project.\n\n- never force-push main\n- keep replies in Chinese";
+const REPO_SPEC = "# spec/demo.md\n\n- run the tests before merging";
+
+function docsOf(n) {
+  return Array.from({ length: n }, (_, i) => ({
+    path: `doc-${String(i + 1).padStart(3, "0")}.md`,
+    title: `Document ${i + 1}`,
+    type: i % 2 === 0 ? "wiki" : "runbook",
+    modified: `2026-01-${String((i % 28) + 1).padStart(2, "0")}`,
+    projects: i % 3 === 0 ? ["using-memory"] : [],
+    summary: `summary ${i + 1}`,
+  }));
+}
 
 function snapshotOf(overrides = {}) {
   return {
     mode: "memory",
-    preferences: [SPEC],
+    sources: [
+      { path: "/memories/main/SPEC.md", type: "preferences", content: SPEC },
+      { path: "/memories/main/spec/demo.md", type: "spec:demo", content: REPO_SPEC },
+    ],
+    preferences: [SPEC, REPO_SPEC],
     durable_memory: [memoryDoc(25)],
-    log_entries: Array.from({ length: 3 }, (_, i) => ({
-      ts: `2026-11-16 10:0${i}`,
-      tag: "commit",
-      level: "summary",
-      project: "using-memory",
-      text: `operation ${i + 1}`,
-    })),
-    docs_index: new Array(148).fill({ path: "docs/x.md", title: "x" }),
+    log_entries: [{ ts: "2026-11-16 10:00", tag: "commit", text: "not shown in the panel" }],
+    docs_index: docsOf(12),
     warnings: [],
     ...overrides,
   };
@@ -56,11 +64,10 @@ test("totals stay exact while the preview is bounded", () => {
   assert.equal(summary.totals.memory, 25, "the count must not be the preview length");
   assert.equal(summary.memory.length, 20);
   assert.equal(summary.truncated.memory, true);
-  assert.equal(summary.totals.rules, 2);
-  assert.equal(summary.rules.length, 2);
+  assert.equal(summary.totals.rules, 3);
+  assert.equal(summary.rules.length, 3);
   assert.equal(summary.truncated.rules, false);
-  assert.equal(summary.totals.logs, 3);
-  assert.equal(summary.totals.docs, 148);
+  assert.equal(summary.totals.docs, 12);
   assert.equal(summary.mode, "memory");
   assert.deepEqual(summary.errors, []);
 });
@@ -71,6 +78,58 @@ test("nothing is truncated when the store fits under the limit", () => {
   assert.equal(summary.totals.memory, 25);
   assert.equal(summary.memory.length, 25);
   assert.equal(summary.truncated.memory, false);
+});
+
+test("rules name the file that declares them", () => {
+  const summary = buildSummary({ status: cli(STATUS), snapshot: cli(snapshotOf()) });
+
+  assert.deepEqual(summary.rules, [
+    { text: "never force-push main", source: "SPEC.md" },
+    { text: "keep replies in Chinese", source: "SPEC.md" },
+    { text: "run the tests before merging", source: "spec/demo.md" },
+  ]);
+});
+
+test("rules are de-duplicated across files, first declaration wins", () => {
+  const duplicate = { path: "/memories/main/spec/demo.md", type: "spec:demo", content: "- Never Force-Push main" };
+  const summary = buildSummary({
+    status: cli(STATUS),
+    snapshot: cli(snapshotOf({ sources: [snapshotOf().sources[0], duplicate], preferences: [] })),
+  });
+
+  assert.equal(summary.totals.rules, 2);
+  assert.equal(summary.rules[0].source, "SPEC.md");
+});
+
+test("the document catalogue is mapped, sorted newest first, and counted whole", () => {
+  const summary = buildSummary({ status: cli(STATUS), snapshot: cli(snapshotOf()) });
+
+  assert.equal(summary.totals.docs, 12);
+  assert.equal(summary.docs.length, 12);
+  assert.equal(summary.docs[0].modified >= summary.docs[1].modified, true, "newest document first");
+  assert.deepEqual(summary.docs.find((doc) => doc.path === "doc-001.md"), {
+    path: "doc-001.md",
+    title: "Document 1",
+    type: "wiki",
+    modified: "2026-01-01",
+    projects: ["using-memory"],
+    summary: "summary 1",
+  });
+});
+
+test("memory entries keep their full text, not the injected title", () => {
+  const long = `- [decision|2026-02-01|using-memory] ${"detail ".repeat(80)}`;
+  const summary = buildSummary({
+    status: cli(STATUS),
+    snapshot: cli(snapshotOf({ durable_memory: [`# MEMORY\n\n${long}`] })),
+  });
+
+  assert.equal(summary.totals.memory, 1);
+  assert.equal(summary.memory[0].tag, "decision");
+  assert.equal(summary.memory[0].date, "2026-02-01");
+  assert.deepEqual(summary.memory[0].projects, ["using-memory"]);
+  assert.equal(summary.memory[0].text.length > 400, true);
+  assert.ok(!summary.memory[0].text.endsWith("…"));
 });
 
 test("warnings are capped but counted whole", () => {
@@ -89,7 +148,7 @@ test("a broken status call is reported instead of showing empty stats", () => {
   assert.equal(summary.errors.length, 1);
   assert.match(summary.errors[0], /umem status --json/);
   assert.match(summary.errors[0], /store missing/);
-  // The snapshot itself still succeeded, so the memory section keeps working.
+  // The snapshot itself still succeeded, so the knowledge sections keep working.
   assert.equal(summary.totals.memory, 25);
 });
 
@@ -111,29 +170,9 @@ test("non-JSON output is an error, not a silent zero", () => {
   assert.equal(summary.rules.length, 0);
 });
 
-test("rules are de-duplicated the way the injected snapshot does it", () => {
-  const spec = ["- never force-push main", "- Never force-push main", "- run tests first"].join("\n");
-  const summary = buildSummary({ status: cli(STATUS), snapshot: cli(snapshotOf({ preferences: [spec] })) });
-
-  assert.equal(summary.totals.rules, 2);
-});
-
-test("log rows keep their identity fields and clip long bodies", () => {
-  const long = "x".repeat(400);
-  const summary = buildSummary({
-    status: cli(STATUS),
-    snapshot: cli(
-      snapshotOf({
-        log_entries: [{ ts: "2026-11-16 10:00", tag: "build", level: "detail", project: "p", text: long }],
-      }),
-    ),
-  });
-
-  assert.equal(summary.logs.length, 1);
-  assert.equal(summary.logs[0].tag, "build");
-  assert.equal(summary.logs[0].ts, "2026-11-16 10:00");
-  assert.ok(summary.logs[0].text.length <= 241, "a log body must be clipped");
-  assert.ok(summary.logs[0].text.endsWith("…"));
+test("the payload carries no operation log", () => {
+  const summary = buildSummary({ status: cli(STATUS), snapshot: cli(snapshotOf()) });
+  assert.equal("logs" in summary, false);
 });
 
 test("the timestamp is passed through untouched", () => {

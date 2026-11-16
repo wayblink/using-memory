@@ -75,40 +75,11 @@ window.__ModuleLoader__.load({
     const HUE = {
       stats: "#7c3aed",
       spec: "#2563eb",
+      doc: "#0891b2",
       memory: "#16a34a",
       log: "#d97706",
       warn: "#d13438",
     };
-
-    function statCard(label, value, hue) {
-      return h(
-        "div",
-        {
-          key: label,
-          style: {
-            display: "flex",
-            flexDirection: "column",
-            gap: 2,
-            padding: "8px 10px",
-            borderRadius: 9,
-            background: `color-mix(in srgb, ${hue} 6%, ${T.card})`,
-            border: `1px solid color-mix(in srgb, ${hue} 24%, ${T.border1})`,
-            minWidth: 96,
-            flex: "0 1 auto",
-          },
-        },
-        h(
-          "span",
-          { style: { font: "650 17px/1.15 inherit", fontVariantNumeric: "tabular-nums", color: T.text } },
-          String(value),
-        ),
-        h(
-          "span",
-          { style: { font: "500 10px/1.2 inherit", color: T.text3, letterSpacing: "0.04em", textTransform: "uppercase" } },
-          label,
-        ),
-      );
-    }
 
     /** A compact count pill for the inline tool view, where the panel's cards are too wide. */
     function stat(label, value) {
@@ -128,37 +99,102 @@ window.__ModuleLoader__.load({
             color: muted,
           },
         },
-        h(
-          "span",
-          { style: { color: T.text, fontVariantNumeric: "tabular-nums", fontWeight: 650 } },
-          String(value),
-        ),
+        h("span", { style: { color: T.text, fontVariantNumeric: "tabular-nums", fontWeight: 650 } }, String(value)),
         h("span", null, label),
       );
     }
 
-    function row(text, hue, index) {
+    /* ------------------------------ panel pieces ------------------------------ */
+
+    function emptyLine(text) {
       return h(
         "div",
-        {
-          key: `${index}:${text.slice(0, 24)}`,
-          style: {
-            font: "400 12px/1.5 inherit",
-            color: T.text2,
-            padding: "6px 9px",
-            borderRadius: 8,
-            background: T.card,
-            border: `1px solid ${T.border1}`,
-            borderLeft: `2px solid color-mix(in srgb, ${hue} 55%, transparent)`,
-            overflowWrap: "anywhere",
-          },
-        },
+        { key: `empty:${text}`, style: { font: "400 11.5px/1.45 inherit", color: T.caption, padding: "2px" } },
         text,
       );
     }
 
-    function panelSection(spec, children) {
-      const { title, count, hue, collapsed, onToggle } = spec;
+    /** A dot + number + label: the panel header's one-line summary of the store. */
+    function countPill(label, value, hue) {
+      return h(
+        "span",
+        { key: label, style: { display: "inline-flex", alignItems: "center", gap: 4, color: T.text3 } },
+        h("span", { style: { width: 6, height: 6, borderRadius: 999, background: hue, flex: "0 0 auto" } }),
+        h("span", { style: { color: T.text, fontWeight: 600, fontVariantNumeric: "tabular-nums" } }, String(value)),
+        h("span", null, label),
+      );
+    }
+
+    function searchInput(value, onChange) {
+      return h(
+        "label",
+        {
+          style: {
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            height: 28,
+            padding: "0 8px",
+            borderRadius: 8,
+            border: `1px solid ${T.border1}`,
+            background: T.layer1,
+            flex: "0 0 auto",
+          },
+        },
+        h(
+          "svg",
+          { width: 13, height: 13, viewBox: "0 0 24 24", "aria-hidden": true, style: { flex: "0 0 auto", opacity: 0.6 } },
+          h("circle", { cx: 11, cy: 11, r: 7, fill: "none", stroke: "currentColor", strokeWidth: 2 }),
+          h("path", { d: "M16.5 16.5 21 21", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" }),
+        ),
+        h("input", {
+          value,
+          onChange: (event) => onChange(event.target.value),
+          placeholder: "Filter rules, docs and memory…",
+          "aria-label": "Filter memory",
+          style: {
+            flex: "1 1 auto",
+            minWidth: 0,
+            border: "none",
+            outline: "none",
+            background: "transparent",
+            color: T.text,
+            font: "400 12px/1 inherit",
+          },
+        }),
+        value === ""
+          ? null
+          : h(
+              "button",
+              {
+                type: "button",
+                onClick: () => onChange(""),
+                "aria-label": "Clear the filter",
+                title: "Clear the filter",
+                style: {
+                  border: "none",
+                  background: "transparent",
+                  color: T.text3,
+                  cursor: "pointer",
+                  font: "500 13px/1 inherit",
+                  padding: 0,
+                },
+              },
+              "×",
+            ),
+      );
+    }
+
+    /**
+     * One collapsible section.
+     *
+     * `flex: "0 0 auto"` is load-bearing: a shrinkable section inside the
+     * panel's scrolling column (with `overflow: hidden` for its rounded corners)
+     * is compressed to the viewport instead of overflowing it, so the body never
+     * scrolls and every list is clipped mid-row. The header line must not shrink
+     * either, or a collapsed section loses its own title.
+     */
+    function section({ title, hue, count, shown, collapsed, onToggle, children }) {
       return h(
         "section",
         {
@@ -166,11 +202,11 @@ window.__ModuleLoader__.load({
           style: {
             display: "flex",
             flexDirection: "column",
+            flex: "0 0 auto",
             borderRadius: 12,
             border: `1px solid ${T.border1}`,
             borderLeft: `3px solid ${hue}`,
             background: `color-mix(in srgb, ${hue} 3%, ${T.base})`,
-            overflow: "hidden",
           },
         },
         h(
@@ -179,14 +215,29 @@ window.__ModuleLoader__.load({
             onClick: onToggle,
             role: "button",
             tabIndex: 0,
+            "aria-expanded": !collapsed,
             title: collapsed ? `Show ${title}` : `Collapse ${title}`,
+            onKeyDown: (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onToggle();
+              }
+            },
             style: {
               display: "flex",
               alignItems: "center",
               gap: 7,
               padding: "7px 10px",
               cursor: "pointer",
+              flex: "0 0 auto",
+              position: "sticky",
+              top: 0,
+              zIndex: 1,
+              // The head of a long list stays reachable: the panel scrolls, and a
+              // header that scrolls away leaves no way back to its own toggle.
+              borderRadius: collapsed ? 10 : "10px 10px 0 0",
               background: `color-mix(in srgb, ${hue} 11%, ${T.base})`,
+              backdropFilter: "blur(6px)",
               borderBottom: collapsed ? "none" : `1px solid ${T.border1}`,
             },
           },
@@ -196,26 +247,322 @@ window.__ModuleLoader__.load({
             { style: { font: "700 11px/1.2 inherit", letterSpacing: "0.06em", textTransform: "uppercase", color: hue } },
             title,
           ),
-          typeof count === "number"
-            ? h(
-                "span",
-                {
-                  style: {
-                    font: "600 10.5px/1 inherit",
-                    color: hue,
-                    background: `color-mix(in srgb, ${hue} 16%, transparent)`,
-                    border: `1px solid color-mix(in srgb, ${hue} 30%, transparent)`,
-                    borderRadius: 999,
-                    padding: "1px 6px",
-                  },
-                },
-                String(count),
-              )
+          h(
+            "span",
+            {
+              style: {
+                font: "600 10.5px/1 inherit",
+                color: hue,
+                background: `color-mix(in srgb, ${hue} 16%, transparent)`,
+                border: `1px solid color-mix(in srgb, ${hue} 30%, transparent)`,
+                borderRadius: 999,
+                padding: "1px 6px",
+                fontVariantNumeric: "tabular-nums",
+              },
+            },
+            String(count),
+          ),
+          shown !== undefined && shown < count
+            ? h("span", { style: { font: "500 10px/1 inherit", color: T.text3 } }, `${shown} shown`)
             : null,
           h("span", { style: { flex: "1 1 auto" } }),
           h("span", { style: { font: "600 10px/1 inherit", color: T.text3 } }, collapsed ? "▸" : "▾"),
         ),
         collapsed ? null : h("div", { style: { display: "flex", flexDirection: "column", gap: 4, padding: 8 } }, children),
+      );
+    }
+
+    function ruleRow(rule, index, expanded, onToggle) {
+      // Keyed by text, not position: filtering renumbers the list, and an open
+      // rule must not turn into a different rule when the filter changes.
+      const key = `rule:${rule.text}`;
+      return h(
+        "div",
+        {
+          key,
+          style: {
+            padding: "6px 9px",
+            borderRadius: 8,
+            background: T.card,
+            border: `1px solid ${T.border1}`,
+            borderLeft: `2px solid color-mix(in srgb, ${HUE.spec} 55%, transparent)`,
+          },
+        },
+        h(
+          "div",
+          {
+            onClick: () => onToggle(key),
+            role: "button",
+            tabIndex: 0,
+            "aria-expanded": expanded,
+            title: expanded ? "Collapse this rule" : "Show the whole rule",
+            onKeyDown: (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onToggle(key);
+              }
+            },
+            style: { display: "flex", alignItems: "baseline", gap: 8, cursor: "pointer" },
+          },
+          h(
+            "span",
+            {
+              style: {
+                flex: "1 1 auto",
+                font: "400 12px/1.5 inherit",
+                color: T.text2,
+                overflowWrap: "anywhere",
+                ...(expanded
+                  ? {}
+                  : { display: "-webkit-box", WebkitLineClamp: "3", WebkitBoxOrient: "vertical", overflow: "hidden" }),
+              },
+            },
+            rule.text,
+          ),
+          rule.source === ""
+            ? null
+            : h(
+                "span",
+                {
+                  style: {
+                    flex: "0 0 auto",
+                    font: "500 9.5px/1.7 inherit",
+                    color: T.text3,
+                    background: wash,
+                    border: `1px solid ${line}`,
+                    borderRadius: 6,
+                    padding: "0 5px",
+                    whiteSpace: "nowrap",
+                  },
+                },
+                rule.source,
+              ),
+        ),
+      );
+    }
+
+    /** Long HTML bodies read as noise; the preview shows their text, not their tags. */
+    function previewText(content, path) {
+      if (!/\.html?$/i.test(path)) return content;
+      return content
+        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+        .replace(/<style[\s\S]*?<\/style>/gi, " ")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&(nbsp|amp|lt|gt|quot);/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    function docDetail(doc, state) {
+      const body = state && state.status === "ready" ? state.data : null;
+      const content = body === null ? "" : previewText(String(body.content ?? ""), doc.path);
+      return h(
+        "div",
+        {
+          style: {
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+            padding: "8px 9px 10px",
+            borderTop: `1px solid ${T.border1}`,
+            background: T.layer1,
+          },
+        },
+        h(
+          "div",
+          { style: { font: "400 10.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace", color: T.text3, overflowWrap: "anywhere" } },
+          doc.path,
+        ),
+        body?.summary
+          ? h("div", { style: { font: "400 11.5px/1.5 inherit", color: T.text2 } }, String(body.summary))
+          : null,
+        state?.status === "loading"
+          ? h("div", { style: { font: "400 11.5px/1.4 inherit", color: T.text3 } }, "Reading the document…")
+          : null,
+        state?.status === "error"
+          ? h(
+              "div",
+              { style: { font: "400 11.5px/1.4 inherit", color: T.warn, overflowWrap: "anywhere" } },
+              `Could not read it: ${state.error}`,
+            )
+          : null,
+        content === ""
+          ? null
+          : h(
+              "pre",
+              {
+                style: {
+                  margin: 0,
+                  padding: "6px 8px",
+                  borderRadius: 6,
+                  background: T.base,
+                  border: `1px solid ${T.border1}`,
+                  font: "400 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace",
+                  whiteSpace: "pre-wrap",
+                  wordBreak: "break-word",
+                  maxHeight: 280,
+                  overflow: "auto",
+                },
+              },
+              content,
+            ),
+        body?.truncated
+          ? h(
+              "div",
+              { style: { font: "400 10.5px/1.4 inherit", color: T.text3 } },
+              "Preview clipped; open the file for the whole document.",
+            )
+          : null,
+      );
+    }
+
+    function docRow(doc, expanded, state, onToggle) {
+      return h(
+        "div",
+        {
+          key: doc.path,
+          style: {
+            borderRadius: 8,
+            background: T.card,
+            border: `1px solid ${T.border1}`,
+            borderLeft: `2px solid color-mix(in srgb, ${HUE.doc} 55%, transparent)`,
+            overflow: "hidden",
+          },
+        },
+        h(
+          "div",
+          {
+            onClick: () => onToggle(doc.path),
+            role: "button",
+            tabIndex: 0,
+            "aria-expanded": expanded,
+            title: expanded ? `Collapse ${doc.title || doc.path}` : `Read ${doc.title || doc.path}`,
+            onKeyDown: (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onToggle(doc.path);
+              }
+            },
+            style: { display: "flex", alignItems: "flex-start", gap: 8, padding: "6px 9px", cursor: "pointer" },
+          },
+          h(
+            "div",
+            { style: { flex: "1 1 auto", minWidth: 0 } },
+            h(
+              "div",
+              {
+                style: {
+                  font: "500 12px/1.35 inherit",
+                  color: T.text,
+                  overflowWrap: "anywhere",
+                  ...(expanded
+                    ? {}
+                    : { display: "-webkit-box", WebkitLineClamp: "2", WebkitBoxOrient: "vertical", overflow: "hidden" }),
+                },
+              },
+              doc.title === "" ? doc.path : doc.title,
+            ),
+            h(
+              "div",
+              { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 2 } },
+              h(
+                "span",
+                {
+                  style: {
+                    font: "600 9px/1.6 inherit",
+                    letterSpacing: "0.03em",
+                    textTransform: "uppercase",
+                    color: HUE.doc,
+                    background: `color-mix(in srgb, ${HUE.doc} 12%, transparent)`,
+                    border: `1px solid color-mix(in srgb, ${HUE.doc} 28%, transparent)`,
+                    borderRadius: 5,
+                    padding: "0 4px",
+                    whiteSpace: "nowrap",
+                  },
+                },
+                doc.type === "" ? "doc" : doc.type,
+              ),
+              h(
+                "span",
+                { style: { font: "400 10.5px/1.4 inherit", color: T.text3 } },
+                [doc.modified, ...(doc.projects ?? []).map((project) => `#${project}`)]
+                  .filter((part) => part !== "")
+                  .join(" · "),
+              ),
+            ),
+          ),
+          h("span", { style: { flex: "0 0 auto", color: T.text3, font: "600 10px/1.6 inherit" } }, expanded ? "▾" : "▸"),
+        ),
+        expanded ? docDetail(doc, state) : null,
+      );
+    }
+
+    function memoryKey(entry) {
+      return `${entry.tag}|${entry.date}|${String(entry.text).slice(0, 48)}`;
+    }
+
+    function memoryRow(entry, key, expanded, onToggle) {
+      const meta = [
+        entry.tag === "" ? null : chip(entry.tag),
+        entry.date === "" ? null : h("span", { style: { font: "400 10.5px/1.4 inherit", color: T.text3 } }, entry.date),
+        ...(Array.isArray(entry.projects) ? entry.projects : []).map((project) =>
+          h("span", { key: `project:${project}`, style: { font: "400 10.5px/1.4 inherit", color: T.text3 } }, `#${project}`),
+        ),
+      ].filter(Boolean);
+      return h(
+        "div",
+        {
+          key,
+          style: {
+            borderRadius: 8,
+            background: T.card,
+            border: `1px solid ${T.border1}`,
+            borderLeft: `2px solid color-mix(in srgb, ${HUE.memory} 55%, transparent)`,
+          },
+        },
+        h(
+          "div",
+          {
+            onClick: () => onToggle(key),
+            role: "button",
+            tabIndex: 0,
+            "aria-expanded": expanded,
+            title: expanded ? "Collapse this entry" : "Show the whole entry",
+            onKeyDown: (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onToggle(key);
+              }
+            },
+            style: { display: "flex", flexDirection: "column", gap: 3, padding: "6px 9px", cursor: "pointer" },
+          },
+          h("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } }, ...meta),
+          h(
+            "div",
+            {
+              style: {
+                font: "400 12px/1.5 inherit",
+                color: T.text2,
+                overflowWrap: "anywhere",
+                ...(expanded
+                  ? {}
+                  : { display: "-webkit-box", WebkitLineClamp: "2", WebkitBoxOrient: "vertical", overflow: "hidden" }),
+              },
+            },
+            entry.text,
+          ),
+        ),
+      );
+    }
+
+    /** A bounded preview that stopped early says so. */
+    function truncatedNote(data, key, noun) {
+      if (!truncatedOf(data, key)) return null;
+      const shown = Array.isArray(data[key]) ? data[key].length : 0;
+      return h(
+        "div",
+        { key: `truncated:${key}`, style: { font: "400 10.5px/1.5 inherit", color: T.text3, padding: "2px 2px 0" } },
+        `Showing ${shown} of ${totalOf(data, key)} ${noun}. Narrow it with a filter, or run \`umem load\` for the full list.`,
       );
     }
 
@@ -255,7 +602,7 @@ window.__ModuleLoader__.load({
     /* --------------------------------- data ---------------------------------- */
 
     /**
-     * Candidate URLs for the host route. The app may be served from a sub-path,
+     * Candidate URLs for a host route. The app may be served from a sub-path,
      * from `dsh-app://app/`, or with an SPA route already in `document.baseURI`;
      * trying each and taking the first that answers JSON covers all of them.
      */
@@ -287,7 +634,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function summaryUrls() {
+    function routeUrls(path) {
       const bases = [];
       try { bases.push(document.baseURI); } catch { /* no document base */ }
       try { if (location.origin && location.origin !== "null") bases.push(`${location.origin}/`); } catch { /* no origin */ }
@@ -295,22 +642,22 @@ window.__ModuleLoader__.load({
       const candidates = [];
       for (const base of bases) {
         try {
-          candidates.push(new URL("api/umem/summary", base).toString());
+          candidates.push(new URL(path, base).toString());
         } catch {
           // An unusable base contributes no candidate.
         }
       }
       try {
-        candidates.push(new URL("/api/umem/summary", location.origin).toString());
+        candidates.push(new URL(`/${path}`, location.origin).toString());
       } catch {
         // `file:` and similar origins have no usable origin.
       }
       return [...new Set(candidates)];
     }
 
-    async function readSummaryJson() {
+    async function readJson(path) {
       const tried = [];
-      for (const url of summaryUrls()) {
+      for (const url of routeUrls(path)) {
         tried.push(url);
         try {
           const response = await fetch(url, { headers: { accept: "application/json" } });
@@ -340,7 +687,7 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         let alive = true;
         const read = async () => {
-          const result = await readSummaryJson();
+          const result = await readJson("api/umem/summary");
           if (!alive) return;
           if (!result.ok) {
             setState({ status: "error", data: null, error: result.error, at: null });
@@ -393,13 +740,19 @@ window.__ModuleLoader__.load({
 
     function MemoryPanel() {
       const { status, data, error, at, refresh } = useSummary();
-      const [collapsed, setCollapsed] = useState(() => new Set());
-      const lifetime = data && data.stats && typeof data.stats.lifetime === "object" ? data.stats.lifetime : {};
-      const rules = Array.isArray(data?.rules) ? data.rules : [];
-      const memory = Array.isArray(data?.memory) ? data.memory : [];
-      const logs = Array.isArray(data?.logs) ? data.logs : [];
-      const warnings = Array.isArray(data?.warnings) ? data.warnings : [];
-      const errors = Array.isArray(data?.errors) ? data.errors : [];
+      const [collapsedState, setCollapsed] = useState(() => new Set());
+      const [queryState, setQuery] = useState("");
+      const [openDocState, setOpenDoc] = useState("");
+      const [docState, setDocState] = useState({ path: "", status: "idle", data: null, error: null });
+      const [openRowState, setOpenRow] = useState("");
+
+      // Defensive reads: a host that has not restarted yet, or a stub in a test,
+      // can hand a component fewer state slots than this version expects.
+      const collapsed = collapsedState && typeof collapsedState.has === "function" ? collapsedState : new Set();
+      const query = typeof queryState === "string" ? queryState : "";
+      const openDoc = typeof openDocState === "string" ? openDocState : "";
+      const openRow = typeof openRowState === "string" ? openRowState : "";
+
       const toggle = useCallback((key) => {
         setCollapsed((current) => {
           const next = new Set(current);
@@ -408,51 +761,156 @@ window.__ModuleLoader__.load({
           return next;
         });
       }, []);
+      const toggleDoc = useCallback((path) => setOpenDoc((current) => (current === path ? "" : path)), []);
+      const toggleRow = useCallback((key) => setOpenRow((current) => (current === key ? "" : key)), []);
 
-      const cells = [
-        ["sessions", lifetime.sessions],
-        ["log entries", lifetime.log_entries_user],
-        ["auto", lifetime.log_entries_auto],
-        ["turns", lifetime.cumulative_human_turns],
-        ["gate fires", lifetime.stop_blocks],
-        ["docs", totalOf(data, "docs")],
-      ].filter(([, value]) => typeof value === "number");
+      // One open document at a time; its body is fetched on first open and the
+      // panel keeps the answer for the rest of this mount.
+      useEffect(() => {
+        if (openDoc === "") return undefined;
+        let alive = true;
+        setDocState({ path: openDoc, status: "loading", data: null, error: null });
+        readJson(`api/umem/doc?path=${encodeURIComponent(openDoc)}`).then((result) => {
+          if (!alive) return;
+          setDocState(
+            result.ok
+              ? { path: openDoc, status: "ready", data: result.body, error: null }
+              : { path: openDoc, status: "error", data: null, error: result.error },
+          );
+        });
+        return () => {
+          alive = false;
+        };
+      }, [openDoc]);
+
+      // Normalise rows so an older host payload (bare strings) still renders
+      // while a restarted app is serving the structured one.
+      const rules = (Array.isArray(data?.rules) ? data.rules : []).map((rule) =>
+        typeof rule === "string"
+          ? { text: rule, source: "" }
+          : { text: String(rule?.text ?? ""), source: String(rule?.source ?? "") },
+      );
+      const docs = (Array.isArray(data?.docs) ? data.docs : []).map((doc) => ({
+        path: String(doc?.path ?? ""),
+        title: String(doc?.title ?? ""),
+        type: String(doc?.type ?? ""),
+        modified: String(doc?.modified ?? ""),
+        projects: Array.isArray(doc?.projects) ? doc.projects : [],
+        summary: String(doc?.summary ?? ""),
+      }));
+      const memory = (Array.isArray(data?.memory) ? data.memory : []).map((entry) =>
+        typeof entry === "string"
+          ? { tag: "", date: "", projects: [], text: entry }
+          : {
+              tag: String(entry?.tag ?? ""),
+              date: String(entry?.date ?? ""),
+              projects: Array.isArray(entry?.projects) ? entry.projects : [],
+              text: String(entry?.text ?? ""),
+            },
+      );
+      const warnings = Array.isArray(data?.warnings) ? data.warnings : [];
+      const errors = Array.isArray(data?.errors) ? data.errors : [];
+
+      const needle = query.trim().toLowerCase();
+      const matches = (...values) => values.join(" ").toLowerCase().includes(needle);
+      const visibleRules = needle === "" ? rules : rules.filter((rule) => matches(rule.text, rule.source));
+      const visibleDocs =
+        needle === ""
+          ? docs
+          : docs.filter((doc) => matches(doc.title, doc.path, doc.type, doc.summary, ...(doc.projects ?? [])));
+      const visibleMemory =
+        needle === ""
+          ? memory
+          : memory.filter((entry) => matches(entry.text, entry.tag, entry.date, ...(entry.projects ?? [])));
+
+      const counts = [
+        ["rules", totalOf(data, "rules"), HUE.spec],
+        ["docs", totalOf(data, "docs"), HUE.doc],
+        ["memory", totalOf(data, "memory"), HUE.memory],
+      ];
 
       return h(
         "div",
-        { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0, color: T.text } },
+        {
+          style: {
+            display: "flex",
+            flexDirection: "column",
+            height: "100%",
+            maxHeight: "100%",
+            minHeight: 0,
+            overflow: "hidden",
+            color: T.text,
+          },
+        },
         h(
           "div",
-          { style: { display: "flex", alignItems: "center", gap: 8, padding: "12px 14px 10px", flexWrap: "wrap", borderBottom: `1px solid ${T.border1}` } },
-          h("span", { style: { font: "650 14px/1.2 inherit", letterSpacing: "-0.01em" } }, "Memory"),
-          data?.mode ? chip(data.mode === "no_memory" ? "not configured" : data.mode) : null,
-          at !== null ? h("span", { style: { font: "400 10.5px/1 inherit", color: T.caption } }, new Date(at).toLocaleTimeString()) : null,
-          h("span", { style: { flex: "1 1 auto" } }),
+          {
+            style: {
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+              padding: "12px 12px 10px",
+              borderBottom: `1px solid ${T.border1}`,
+              flex: "0 0 auto",
+            },
+          },
           h(
-            "button",
+            "div",
+            { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" } },
+            h("span", { style: { font: "650 14px/1.2 inherit", letterSpacing: "-0.01em" } }, "Memory"),
+            data?.mode && data.mode !== "memory"
+              ? chip(data.mode === "no_memory" ? "not configured" : data.mode)
+              : null,
+            at !== null
+              ? h("span", { style: { font: "400 10.5px/1 inherit", color: T.caption } }, new Date(at).toLocaleTimeString())
+              : null,
+            h("span", { style: { flex: "1 1 auto" } }),
+            h(
+              "button",
+              {
+                type: "button",
+                onClick: refresh,
+                title: "Refresh memory",
+                style: {
+                  height: 28,
+                  padding: "0 10px",
+                  borderRadius: 8,
+                  border: `1px solid ${T.border1}`,
+                  background: "transparent",
+                  color: T.text2,
+                  font: "500 11px/1 inherit",
+                  cursor: "pointer",
+                },
+              },
+              "Refresh",
+            ),
+          ),
+          h(
+            "div",
             {
-              type: "button",
-              onClick: refresh,
-              title: "Refresh memory",
               style: {
-                height: 28,
-                padding: "0 10px",
-                borderRadius: 8,
-                border: `1px solid ${T.border1}`,
-                background: "transparent",
-                color: T.text2,
-                font: "500 11px/1 inherit",
-                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                flexWrap: "wrap",
+                font: "500 11px/1.4 inherit",
+                color: T.text3,
+                fontVariantNumeric: "tabular-nums",
               },
             },
-            "Refresh",
+            ...counts.map(([label, value, hue]) => countPill(label, value, hue)),
           ),
+          searchInput(query, setQuery),
         ),
         status === "loading"
           ? h("div", { style: { padding: "18px 14px", font: "400 12px/1.5 inherit", color: T.text3 } }, "Reading memory…")
           : null,
         status === "error"
-          ? h("div", { style: { padding: "16px 14px", font: "400 12px/1.5 inherit", color: T.text2 } }, `Could not read memory: ${error}`)
+          ? h(
+              "div",
+              { style: { padding: "16px 14px", font: "400 12px/1.5 inherit", color: T.text2 } },
+              `Could not read memory: ${error}`,
+            )
           : null,
         status === "ready"
           ? h(
@@ -461,79 +919,115 @@ window.__ModuleLoader__.load({
                 style: {
                   flex: "1 1 auto",
                   minHeight: 0,
-                  overflow: "auto",
-                  padding: "10px 14px 14px",
+                  overflowY: "auto",
+                  overflowX: "hidden",
+                  padding: "10px 12px 16px",
                   display: "flex",
                   flexDirection: "column",
-                  gap: 12,
+                  gap: 10,
+                  scrollbarWidth: "thin",
                 },
               },
-              panelSection(
-                { title: "Stats", hue: HUE.stats, collapsed: collapsed.has("stats"), onToggle: () => toggle("stats") },
-                [h("div", { key: "grid", style: { display: "flex", flexWrap: "wrap", gap: 6 } }, ...cells.map(([label, value]) => statCard(label, value, HUE.stats)))],
-              ),
               errors.length > 0
-                ? panelSection(
-                    {
-                      title: "Problems",
-                      count: errors.length,
-                      hue: HUE.warn,
-                      collapsed: collapsed.has("problems"),
-                      onToggle: () => toggle("problems"),
-                    },
-                    errors.map((entry, index) => row(String(entry), HUE.warn, index)),
-                  )
+                ? section({
+                    title: "Problems",
+                    hue: HUE.warn,
+                    count: errors.length,
+                    collapsed: collapsed.has("problems"),
+                    onToggle: () => toggle("problems"),
+                    children: errors.map((entry, index) =>
+                      h(
+                        "div",
+                        {
+                          key: `error:${index}`,
+                          style: {
+                            font: "400 11.5px/1.5 inherit",
+                            color: T.text2,
+                            padding: "6px 9px",
+                            borderRadius: 8,
+                            background: T.card,
+                            border: `1px solid ${T.border1}`,
+                            overflowWrap: "anywhere",
+                          },
+                        },
+                        String(entry),
+                      ),
+                    ),
+                  })
                 : null,
-              panelSection(
-                {
-                  title: "Active spec",
-                  count: totalOf(data, "rules"),
-                  hue: HUE.spec,
-                  collapsed: collapsed.has("spec"),
-                  onToggle: () => toggle("spec"),
-                },
-                rules.length === 0
-                  ? [h("div", { key: "empty", style: { font: "400 11.5px/1.4 inherit", color: T.caption, padding: "2px" } }, "No rules configured.")]
-                  : [
-                      ...rules.map((rule, index) => row(rule, HUE.spec, index)),
-                      truncationNote(data, "rules", "rules", "first"),
-                    ],
-              ),
-              panelSection(
-                {
-                  title: "Long-term memory",
-                  count: totalOf(data, "memory"),
-                  hue: HUE.memory,
-                  collapsed: collapsed.has("memory"),
-                  onToggle: () => toggle("memory"),
-                },
-                memory.length === 0
-                  ? [h("div", { key: "empty", style: { font: "400 11.5px/1.4 inherit", color: T.caption, padding: "2px" } }, "No durable entries yet.")]
-                  : [
-                      ...memory.map((entry, index) => row(entry, HUE.memory, index)),
-                      truncationNote(data, "memory", "entries", "newest"),
-                    ],
-              ),
-              panelSection(
-                {
-                  title: "Recent operations",
-                  count: totalOf(data, "logs"),
-                  hue: HUE.log,
-                  collapsed: collapsed.has("log"),
-                  onToggle: () => toggle("log"),
-                },
-                logs.length === 0
-                  ? [h("div", { key: "empty", style: { font: "400 11.5px/1.4 inherit", color: T.caption, padding: "2px" } }, "No recent log entries.")]
-                  : [
-                      ...logs.map((entry, index) => row(`${entry.ts} · ${entry.tag} — ${entry.text}`, HUE.log, index)),
-                      truncationNote(data, "logs", "operations", "newest"),
-                    ],
-              ),
+              section({
+                title: "Spec",
+                hue: HUE.spec,
+                count: totalOf(data, "rules"),
+                shown: needle === "" ? undefined : visibleRules.length,
+                collapsed: collapsed.has("spec"),
+                onToggle: () => toggle("spec"),
+                children:
+                  visibleRules.length === 0
+                    ? [emptyLine(needle === "" ? "No rules for this workspace." : "No rules match the filter.")]
+                    : [...visibleRules.map((rule, index) => ruleRow(rule, index, openRow === `rule:${index}`, toggleRow)), truncatedNote(data, "rules", "rules")],
+              }),
+              section({
+                title: "Docs",
+                hue: HUE.doc,
+                count: totalOf(data, "docs"),
+                shown: needle === "" ? undefined : visibleDocs.length,
+                collapsed: collapsed.has("docs"),
+                onToggle: () => toggle("docs"),
+                children:
+                  visibleDocs.length === 0
+                    ? [emptyLine(needle === "" ? "No documents indexed." : "No documents match the filter.")]
+                    : [
+                        ...visibleDocs.map((doc) =>
+                          docRow(doc, openDoc === doc.path, openDoc === doc.path ? docState : null, toggleDoc),
+                        ),
+                        truncatedNote(data, "docs", "documents"),
+                      ],
+              }),
+              section({
+                title: "Memory",
+                hue: HUE.memory,
+                count: totalOf(data, "memory"),
+                shown: needle === "" ? undefined : visibleMemory.length,
+                collapsed: collapsed.has("memory"),
+                onToggle: () => toggle("memory"),
+                children:
+                  visibleMemory.length === 0
+                    ? [emptyLine(needle === "" ? "No durable entries yet." : "No entries match the filter.")]
+                    : [
+                        ...visibleMemory.map((entry) => {
+                          const key = memoryKey(entry);
+                          return memoryRow(entry, key, openRow === key, toggleRow);
+                        }),
+                        truncatedNote(data, "memory", "entries"),
+                      ],
+              }),
               warnings.length > 0
-                ? panelSection(
-                    { title: "Warnings", count: warnings.length, hue: HUE.warn, collapsed: false, onToggle: () => {} },
-                    warnings.map((warning, index) => row(String(warning), HUE.warn, index)),
-                  )
+                ? section({
+                    title: "Warnings",
+                    hue: HUE.warn,
+                    count: warnings.length,
+                    collapsed: false,
+                    onToggle: () => {},
+                    children: warnings.map((warning, index) =>
+                      h(
+                        "div",
+                        {
+                          key: `warning:${index}`,
+                          style: {
+                            font: "400 11.5px/1.5 inherit",
+                            color: T.text2,
+                            padding: "6px 9px",
+                            borderRadius: 8,
+                            background: T.card,
+                            border: `1px solid ${T.border1}`,
+                            overflowWrap: "anywhere",
+                          },
+                        },
+                        String(warning),
+                      ),
+                    ),
+                  })
                 : null,
             )
           : null,

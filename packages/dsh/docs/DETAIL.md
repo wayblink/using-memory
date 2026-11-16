@@ -22,23 +22,32 @@ The bundle also ships a browser half (`client.js`, declared through `dsh.client`
   turns, gate fires, gate ratio), `load` becomes a section summary (spec sources,
   memory entries, log entries, docs, warnings), everything else a card with the
   CLI's own text.
-- **Right-Sidebar panel** — a `Memory` page tab (`umem-memory`) built from the
-  same section language as the kanban panel: collapsible colored sections
-  (Stats, Active spec, Long-term memory, Recent operations, Warnings), each with
-  a tinted header, a left accent bar and a count, and rows styled like cards. The
-  area hues are violet `#7c3aed` (stats), blue `#2563eb` (spec), green `#16a34a`
-  (memory), amber `#d97706` (log) and red `#d13438` (warnings). It is listed in
-  the Sidebar guide as well.
-- **Composer chip** — `memory N facts`, opening the panel.
+- **Right-Sidebar panel** — a `Memory` page tab (`umem-memory`) with a fixed
+  header (title, refresh, exact counts for rules, docs and memory, and a
+  filter box) over one scrolling body. The body holds three collapsible
+  sections — **Spec**, **Docs** and **Memory** — each with a tinted sticky
+  header, a left accent bar and a count, plus `Problems` and `Warnings` when
+  there is something to report. The operation log is not shown: this panel is
+  for the knowledge that outlives a session, not for the session's own trail.
+  Rows expand in place: a rule shows its full text and the file that declares
+  it, a MEMORY entry shows its whole body, and a document row fetches the
+  document body and renders a preview (HTML is reduced to its text). The filter
+  box narrows all three sections at once and reports how many rows remain.
+  Section headers are `flex: 0 0 auto` and sticky: a shrinkable section inside
+  the scrolling column was compressed to the viewport, so the panel scrolled
+  nowhere and clipped every list mid-row.
+- **Composer chip** — `memory N entries`, opening the panel.
 
-The panel and chip read one Host route, `GET /api/umem/summary`, which runs
-`status` and `load` and reduces them to exact per-section totals plus bounded
-previews (100 rows per section, five warnings), cached for ten seconds and shared
-between concurrent clients. The chip and the section badges show the totals, so a
-store with 92 memory entries reads `92` — never the preview length — and a
-section that had to stop says `Showing the newest 20 of 92`. A CLI call that
-fails becomes a `Problems` section instead of an empty store, and the `load` tool
-view counts MEMORY entries rather than MEMORY documents.
+The panel and chip read two Host routes. `GET /api/umem/summary` runs `status`
+and `load` and reduces them to exact per-section totals plus bounded previews
+(200 rows per section, five warnings, cached for ten seconds and shared between
+concurrent clients). `GET /api/umem/doc?path=<name>` runs `load --doc <name>` and
+returns one document's metadata and body (12 000 characters, one-minute cache).
+The chip and the section badges show the totals, so a store with 94 memory
+entries reads `94` — never the preview length — and a section that had to stop
+says `Showing 190 of 260 …`. A CLI call that fails becomes a `Problems` section
+instead of an empty store, and the `load` tool view counts MEMORY entries rather
+than MEMORY documents.
 
 It is plain JS on purpose: the browser module table supplies React, so a DSH
 bundle needs no build step. A page refresh after installation is enough.

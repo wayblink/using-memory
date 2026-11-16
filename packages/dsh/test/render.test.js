@@ -15,7 +15,7 @@ const here = dirname(fileURLToPath(import.meta.url));
  * instead of showing the error. These tests execute component bodies, so that
  * class of bug fails here.
  */
-function mount(summary) {
+function mount(summary, options = {}) {
   const registered = new Map();
   const context = {
     effect: (fn) => {
@@ -35,7 +35,11 @@ function mount(summary) {
   const hookValues = [
     { status: "ready", data: summary, error: null, at: Date.now() },
     0,
-    new Set(),
+    options.collapsed ?? new Set(),
+    options.query ?? "",
+    options.openDoc ?? "",
+    options.docState ?? { path: "", status: "idle", data: null, error: null },
+    options.openRow ?? "",
   ];
   let hookIndex = 0;
   const React = {
@@ -81,13 +85,22 @@ const SUMMARY = {
     lifetime: { sessions: 845, log_entries_user: 2328, cumulative_human_turns: 1390, stop_blocks: 725 },
     ratios: { stop_block_ratio: 0.169 },
   },
-  totals: { rules: 44, memory: 92, logs: 18, docs: 148, warnings: 0 },
-  rules: ["Never force-push main."],
-  memory: ["[decision 2026-01-02] Use sqlite"],
-  logs: [{ ts: "2026-11-13 10:00", tag: "commit", level: "detail", text: "shipped" }],
+  totals: { rules: 3, docs: 12, memory: 25, warnings: 0 },
+  rules: [{ text: "Never force-push main.", source: "SPEC.md" }],
+  docs: [
+    {
+      path: "workflow.md",
+      title: "Workflow",
+      type: "SOP",
+      modified: "2026-11-12",
+      projects: ["using-memory"],
+      summary: "How work flows",
+    },
+  ],
+  memory: [{ tag: "decision", date: "2026-01-02", projects: ["using-memory"], text: "Use sqlite" }],
   warnings: [],
-  truncated: { rules: false, memory: false, logs: false, warnings: false },
   errors: [],
+  truncated: { rules: false, docs: false, memory: false, warnings: false },
 };
 
 /** A `umem` tool view props object whose result text is `value`. */
@@ -98,7 +111,21 @@ function toolResult(value) {
   };
 }
 
-test("the memory panel renders a ready summary", () => {
+/** Depth-first search of a rendered element tree. */
+function find(tree, predicate) {
+  if (Array.isArray(tree)) {
+    for (const item of tree) {
+      const found = find(item, predicate);
+      if (found !== null) return found;
+    }
+    return null;
+  }
+  if (tree === null || typeof tree !== "object") return null;
+  if (predicate(tree)) return tree;
+  return find(tree.children ?? [], predicate);
+}
+
+test("the memory panel renders the spec, docs and memory sections", () => {
   const registered = mount(SUMMARY);
   const panel = registered.get("sidebar.right.pane.tab:@wayblink/using-memory-dsh/panel");
   assert.equal(typeof panel, "function", "panel body must be registered");
@@ -106,17 +133,18 @@ test("the memory panel renders a ready summary", () => {
   const tree = panel({});
   assert.ok(tree && typeof tree === "object", "panel must return an element tree");
   assert.equal(tree.type, "div");
-  // The header, the Refresh control and the section titles must all be present.
   const text = JSON.stringify(tree);
-  for (const expected of ["Memory", "Refresh", "Stats", "Active spec", "Long-term memory", "Recent operations"]) {
+  for (const expected of ["Memory", "Refresh", "Filter rules, docs and memory", "Spec", "Docs", "Memory"]) {
     assert.ok(text.includes(expected), `missing ${expected}`);
   }
+  // The operation log is not part of this panel any more.
+  assert.ok(!text.includes("Recent operations"), "the panel must not render an operation log");
 });
 
 test("the panel shows exact totals, not the preview length", () => {
   const summary = {
     ...SUMMARY,
-    memory: new Array(20).fill("[fact 2026-01-01] saved entry"),
+    memory: new Array(20).fill({ tag: "fact", date: "2026-01-01", projects: [], text: "saved entry" }),
     totals: { ...SUMMARY.totals, memory: 92 },
     truncated: { ...SUMMARY.truncated, memory: true },
   };
@@ -126,9 +154,73 @@ test("the panel shows exact totals, not the preview length", () => {
 
   assert.ok(text.includes("92"), "the section badge must show the store's count");
   assert.ok(
-    text.includes("Showing the newest 20 of 92 entries"),
+    text.includes("Showing 20 of 92 entries"),
     "a cut preview must say how much of the list it is showing",
   );
+});
+
+test("sections keep their header when collapsed", () => {
+  const registered = mount(SUMMARY);
+  const panel = registered.get("sidebar.right.pane.tab:@wayblink/using-memory-dsh/panel");
+  const tree = panel({});
+  const header = find(tree, (el) => el.props && el.props.title === "Collapse Docs");
+  assert.ok(header !== null, "the Docs section header must be rendered");
+  assert.equal(typeof header.props.onClick, "function");
+  // The header of a collapsible section is excluded from shrinking.
+  assert.equal(header.props.style.flex, "0 0 auto");
+});
+
+test("a document row opens its detail on click", () => {
+  const registered = mount(SUMMARY);
+  const panel = registered.get("sidebar.right.pane.tab:@wayblink/using-memory-dsh/panel");
+  const tree = panel({});
+  const row = find(tree, (el) => el.props && el.props.title === "Read Workflow");
+  assert.ok(row !== null, "the document row must be rendered");
+  assert.equal(typeof row.props.onClick, "function");
+});
+
+test("a memory row opens the full entry on click", () => {
+  const registered = mount(SUMMARY);
+  const panel = registered.get("sidebar.right.pane.tab:@wayblink/using-memory-dsh/panel");
+  const tree = panel({});
+  const row = find(tree, (el) => el.props && el.props.title === "Show the whole entry");
+  assert.ok(row !== null, "the memory row must be rendered");
+  assert.equal(typeof row.props.onClick, "function");
+});
+
+test("an open document renders its body and summary", () => {
+  const registered = mount(SUMMARY, {
+    openDoc: "workflow.md",
+    docState: {
+      path: "workflow.md",
+      status: "ready",
+      data: {
+        path: "workflow.md",
+        title: "Workflow",
+        summary: "How work flows",
+        content: "# workflow body",
+        truncated: false,
+      },
+      error: null,
+    },
+  });
+  const panel = registered.get("sidebar.right.pane.tab:@wayblink/using-memory-dsh/panel");
+  const text = JSON.stringify(panel({}));
+
+  assert.ok(text.includes("# workflow body"), "the document body must render");
+  assert.ok(text.includes("How work flows"), "the document summary must render");
+  assert.ok(text.includes("workflow.md"), "the document path must render");
+});
+
+test("the filter narrows all three sections and reports the remainder", () => {
+  const registered = mount(SUMMARY, { query: "sqlite" });
+  const panel = registered.get("sidebar.right.pane.tab:@wayblink/using-memory-dsh/panel");
+  const text = JSON.stringify(panel({}));
+
+  assert.ok(text.includes("Use sqlite"), "the matching entry must stay");
+  assert.ok(!text.includes("Never force-push main."), "non-matching rules must be filtered out");
+  assert.ok(!text.includes("Workflow"), "non-matching documents must be filtered out");
+  assert.ok(text.includes("1 shown"), "a narrowed section must say how many rows remain");
 });
 
 test("the composer chip shows the exact count", () => {
@@ -137,7 +229,7 @@ test("the composer chip shows the exact count", () => {
   assert.equal(typeof chip, "function", "the chip must be registered");
 
   const text = JSON.stringify(chip({}));
-  assert.ok(text.includes("92 entries"), `chip text was ${text}`);
+  assert.ok(text.includes("25 entries"), `chip text was ${text}`);
 });
 
 test("the chip falls back to the preview length when the host has not restarted", () => {

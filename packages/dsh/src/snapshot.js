@@ -1,5 +1,6 @@
 /**
- * snapshot.js — turn `load --json --brief` into the text injected into context.
+ * snapshot.js — turn `load --json --brief` into the text injected into context,
+ * and expose the MEMORY index as structured rows for the web panel.
  *
  * Ported from `packages/pi/extensions/umem/snapshot.ts`; the rendering rules are
  * shared by both hosts on purpose, because a rule shown partially or a title
@@ -90,6 +91,40 @@ function shortTitle(body, limit = 110) {
 }
 
 /**
+ * Parse MEMORY into structured rows, newest first, de-duplicated.
+ *
+ * The full body is kept: the injected snapshot shortens it to a title, but the
+ * panel lets a row expand, so it needs the text the title was derived from.
+ *
+ * @param {readonly string[]} docs
+ * @returns {{ tag: string, date: string, projects: string[], text: string }[]}
+ */
+export function memoryEntries(docs) {
+  /** @type {{ tag: string, date: string, projects: string[], text: string }[]} */
+  const rows = [];
+  const seen = new Set();
+  for (const doc of docs) {
+    if (typeof doc !== "string") continue;
+    for (const raw of doc.split("\n")) {
+      const m = MEMORY_ENTRY_RE.exec(raw.trim());
+      if (m === null) continue;
+      const text = (m[4] ?? "").replace(/\s+/g, " ").trim();
+      if (text === "") continue;
+      const projects = (m[3] ?? "")
+        .split(",")
+        .map((p) => p.trim().toLowerCase())
+        .filter((p) => p !== "");
+      const key = text.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push({ tag: m[1] ?? "", date: m[2] ?? "", projects, text });
+    }
+  }
+  rows.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  return rows;
+}
+
+/**
  * Index MEMORY as `[tag date] title` rows, newest first, de-duplicated.
  *
  * MEMORY is knowledge, not rules: it is retrieved on demand, so the model needs
@@ -101,31 +136,12 @@ function shortTitle(body, limit = 110) {
  */
 export function memoryIndex(docs, project = null) {
   const wanted = (project ?? "").toLowerCase();
-  /** @type {{ tag: string, date: string, title: string, projects: string[] }[]} */
-  const rows = [];
-  const seen = new Set();
-  for (const doc of docs) {
-    for (const raw of doc.split("\n")) {
-      const m = MEMORY_ENTRY_RE.exec(raw.trim());
-      if (m === null) continue;
-      const body = (m[4] ?? "").replace(/\s+/g, " ").trim();
-      if (body === "") continue;
-      const projects = (m[3] ?? "")
-        .split(",")
-        .map((p) => p.trim().toLowerCase())
-        .filter((p) => p !== "");
-      // Whitelist: only entries that name this repository. An untagged entry is
-      // one nobody scoped, and showing those everywhere is how most of the
-      // visible index ended up describing other projects.
-      if (wanted !== "" && !projects.includes(wanted)) continue;
-      const key = body.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      rows.push({ tag: m[1] ?? "", date: m[2] ?? "", title: shortTitle(body), projects });
-    }
-  }
-  rows.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-  return rows.map((r) => `[${r.tag}${r.date === "" ? "" : ` ${r.date}`}] ${r.title}`);
+  return memoryEntries(docs)
+    // Whitelist: only entries that name this repository. An untagged entry is
+    // one nobody scoped, and showing those everywhere is how most of the
+    // visible index ended up describing other projects.
+    .filter((row) => wanted === "" || row.projects.includes(wanted))
+    .map((row) => `[${row.tag}${row.date === "" ? "" : ` ${row.date}`}] ${shortTitle(row.text)}`);
 }
 
 /**
