@@ -29,7 +29,8 @@ import { loadDshConfig, resolveConfigPath } from "./src/config.js";
 import { renderGuidance, resolveGuidance } from "./src/guidance.js";
 import { pythonExecutable, resolveMemoryTool, resolveRepoName } from "./src/resolve.js";
 import { loadHookCopy, runMemoryTool } from "./src/runtime.js";
-import { memoryIndex, renderSnapshot, ruleLines } from "./src/snapshot.js";
+import { renderSnapshot } from "./src/snapshot.js";
+import { buildSummary } from "./src/summary.js";
 import { isMemoryWrite, renderGateReason, shouldFireGate } from "./src/turns.js";
 
 export const name = "umem";
@@ -41,6 +42,7 @@ const TOOL_NAME = "umem";
 const SECTION_NAME = "tool:umem";
 const SECTION_ORDER = 150;
 const SNAPSHOT_TIMEOUT_MS = 15_000;
+const STATUS_TIMEOUT_MS = 10_000;
 
 /**
  * Cap on the model-facing tool result. A bare `load` can return hundreds of
@@ -414,57 +416,38 @@ export function apply(ctx, rowConfig = {}) {
 
   // The browser half (client.js) renders a memory panel; the browser cannot read
   // the store, so one exact route answers it from the same CLI the tool uses.
-  // The reduction happens here: the panel gets counts and bounded lists, never
-  // the whole snapshot.
+  // The reduction lives in src/summary.js: exact totals first, then bounded
+  // previews, so a count can never become an artefact of the preview limit.
   // `ctx.get` is empty during apply; the route registers when the service is
   // actually available, and stays dormant in a profile without a webserver.
   ctx.inject(["webServer"], (scope) => {
     const webServer = scope.webServer;
-    /** @type {{ at: number, value: unknown }} */
+    /**
+     * The last good payload. One refresh costs two Python processes and the
+     * panel polls, so the answer is shared for ten seconds — and concurrent
+     * clients share one in-flight pair rather than each spawning their own.
+     * @type {{ at: number, value: unknown }}
+     */
     const cache = { at: 0, value: null };
+    /** @type {Promise<unknown> | null} */
+    let inflight = null;
 
-    const readSummary = async () => {
-      if (Date.now() - cache.at < 10_000 && cache.value !== null) return cache.value;
-      const statsResult = await run(["status", "--json"], undefined);
-      let stats = null;
-      try {
-        stats = JSON.parse(statsResult.stdout);
-      } catch {
-        stats = null;
-      }
-      const loadResult = await run(["load", "--json", "--brief", "--log-days", "2"], undefined, SNAPSHOT_TIMEOUT_MS);
-      /** @type {any} */
-      let snapshot = null;
-      try {
-        snapshot = JSON.parse(loadResult.stdout);
-      } catch {
-        snapshot = null;
-      }
-      const rules = [];
-      for (const doc of snapshot?.preferences ?? []) {
-        for (const line of ruleLines(doc)) {
-          if (rules.length < 20) rules.push(line);
-        }
-      }
-      const memory = memoryIndex(snapshot?.durable_memory ?? [], null).slice(0, 20);
-      const logs = (snapshot?.log_entries ?? []).slice(0, 20).map((entry) => ({
-        ts: typeof entry.ts === "string" ? entry.ts : "",
-        tag: typeof entry.tag === "string" ? entry.tag : "",
-        text: String(entry.text ?? "").replace(/\s+/g, " ").slice(0, 240),
-      }));
-      const value = {
-        at: new Date().toISOString(),
-        stats,
-        mode: typeof snapshot?.mode === "string" ? snapshot.mode : null,
-        rules,
-        memory,
-        logs,
-        docs: Array.isArray(snapshot?.docs_index) ? snapshot.docs_index.length : 0,
-        warnings: (snapshot?.warnings ?? []).slice(0, 5),
-      };
-      cache.at = Date.now();
-      cache.value = value;
-      return value;
+    const readSummary = () => {
+      if (cache.value !== null && Date.now() - cache.at < 10_000) return Promise.resolve(cache.value);
+      if (inflight !== null) return inflight;
+      inflight = (async () => {
+        const [status, snapshot] = await Promise.all([
+          run(["status", "--json"], undefined, STATUS_TIMEOUT_MS),
+          run(["load", "--json", "--brief", "--log-days", "2"], undefined, SNAPSHOT_TIMEOUT_MS),
+        ]);
+        const value = buildSummary({ status, snapshot, at: new Date().toISOString() });
+        cache.at = Date.now();
+        cache.value = value;
+        return value;
+      })().finally(() => {
+        inflight = null;
+      });
+      return inflight;
     };
 
     ctx.effect(() =>

@@ -11,7 +11,7 @@
  * @param {string[]} lines
  * @returns {string[]}
  */
-function dedupe(lines) {
+export function dedupeLines(lines) {
   const seen = new Set();
   /** @type {string[]} */
   const out = [];
@@ -177,7 +177,7 @@ export function renderSnapshot(raw, repo = null) {
   // Rules go first and go whole: they must be in effect before the first answer.
   // Nothing here truncates them — a rule shown partially reads as a complete
   // rule and gets followed literally.
-  const rules = dedupe((data.preferences ?? []).flatMap((doc) => ruleLines(doc)));
+  const rules = dedupeLines((data.preferences ?? []).flatMap((doc) => ruleLines(doc)));
   if (rules.length > 0) {
     sections.push(
       `## Active spec\n\nRules for this project. They are constraints, not suggestions — apply them unless the user explicitly overrides one in the current turn:\n\n${rules.map((r) => `- ${r}`).join("\n")}`,

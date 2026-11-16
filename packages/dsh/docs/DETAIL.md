@@ -32,8 +32,13 @@ The bundle also ships a browser half (`client.js`, declared through `dsh.client`
 - **Composer chip** — `memory N facts`, opening the panel.
 
 The panel and chip read one Host route, `GET /api/umem/summary`, which runs
-`status` and a bounded `load` and reduces them to counts plus short lists (at most
-20 rules, 20 memory rows, 20 log entries), cached for ten seconds.
+`status` and `load` and reduces them to exact per-section totals plus bounded
+previews (100 rows per section, five warnings), cached for ten seconds and shared
+between concurrent clients. The chip and the section badges show the totals, so a
+store with 92 memory entries reads `92` — never the preview length — and a
+section that had to stop says `Showing the newest 20 of 92`. A CLI call that
+fails becomes a `Problems` section instead of an empty store, and the `load` tool
+view counts MEMORY entries rather than MEMORY documents.
 
 It is plain JS on purpose: the browser module table supplies React, so a DSH
 bundle needs no build step. A page refresh after installation is enough.
