@@ -402,6 +402,43 @@ defaults:
             self.assertEqual(result["doc_hits"][0]["metadata"]["title"], "Workflow")
             self.assertIn("# workflow primary", result["doc_hits"][0]["content"])
 
+    def test_load_doc_selector_selects_one_document(self):
+        """`--doc <name>` must not match the whole catalogue.
+
+        The candidate set used to include the selector itself, so the
+        membership test was always true and every `--doc` call returned every
+        document body.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            primary = self.make_repo(base, "primary", machine_id="primary")
+            docs = self.namespace_root(primary) / "docs"
+            index_path = docs / "index.json"
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+            for name, title in (("alpha", "Alpha"), ("beta", "Beta")):
+                (docs / f"{name}.md").write_text(f"# {name} body\n", encoding="utf-8")
+                index["documents"].append(
+                    {
+                        "path": f"{name}.md",
+                        "title": title,
+                        "type": "wiki",
+                        "modified": "2026-05-07",
+                        "projects": [],
+                    }
+                )
+            index_path.write_text(json.dumps(index), encoding="utf-8")
+            config = base / "config.yaml"
+            self.write_config(config, primary)
+
+            result = self.run_tool("load", "--config", str(config), "--doc", "alpha", "--json")
+            self.assertEqual(
+                [hit["metadata"]["path"] for hit in result["doc_hits"]],
+                ["alpha.md"],
+            )
+
+            missing = self.run_tool("load", "--config", str(config), "--doc", "missing", "--json")
+            self.assertEqual(missing["doc_hits"], [])
+
     def test_load_log_range_reads_primary_dates_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

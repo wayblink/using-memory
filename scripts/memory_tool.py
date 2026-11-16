@@ -183,10 +183,12 @@ def doc_entry_matches(entry: dict, selectors: dict) -> bool:
         # Match either form: with extension (``foo.md`` against entry.path
         # ``foo.md``) or without (``foo`` matches both ``foo.md`` and the
         # ext-stripped path of any other supported format).
+        #
+        # The candidate set holds entry values only. Putting the selector in it
+        # (as this once did) made the membership test trivially true, so every
+        # document matched and ``load --doc one`` returned the whole catalogue.
         normalized_input = strip_doc_ext(doc_name)
         candidates = {
-            doc_name,
-            normalized_input,
             str(entry.get("path", "")),
             strip_doc_ext(str(entry.get("path", ""))),
             str(entry.get("id", "")),
@@ -200,7 +202,7 @@ def doc_entry_matches(entry: dict, selectors: dict) -> bool:
                 candidates.add(str(alias))
                 candidates.add(strip_doc_ext(str(alias)))
         candidates.discard("")
-        if doc_name not in candidates and normalized_input not in candidates:
+        if normalized_input not in candidates:
             return False
 
     if doc_type and str(entry.get("type", "")).lower() != doc_type.lower():
