@@ -170,6 +170,17 @@ test("sections keep their header when collapsed", () => {
   assert.equal(header.props.style.flex, "0 0 auto");
 });
 
+test("a document row names its file format", () => {
+  const registered = mount(SUMMARY);
+  const panel = registered.get("sidebar.right.pane.tab:@wayblink/using-memory-dsh/panel");
+  const tree = panel({});
+  const badge = find(
+    tree,
+    (el) => el.type === "span" && Array.isArray(el.children) && el.children.join("") === "md",
+  );
+  assert.ok(badge !== null, "the document row must show its format badge");
+});
+
 test("a document row opens its detail on click", () => {
   const registered = mount(SUMMARY);
   const panel = registered.get("sidebar.right.pane.tab:@wayblink/using-memory-dsh/panel");
@@ -207,9 +218,69 @@ test("an open document renders its body and summary", () => {
   const panel = registered.get("sidebar.right.pane.tab:@wayblink/using-memory-dsh/panel");
   const text = JSON.stringify(panel({}));
 
-  assert.ok(text.includes("# workflow body"), "the document body must render");
+  assert.ok(text.includes("workflow body"), "the rendered heading text must appear");
+  assert.ok(text.includes('"h1"'), "markdown headings must render as heading elements");
   assert.ok(text.includes("How work flows"), "the document summary must render");
   assert.ok(text.includes("workflow.md"), "the document path must render");
+});
+
+test("markdown renders tables, emphasis and inline code as elements", () => {
+  const registered = mount(SUMMARY, {
+    openDoc: "workflow.md",
+    docState: {
+      path: "workflow.md",
+      status: "ready",
+      data: {
+        path: "workflow.md",
+        title: "Workflow",
+        summary: "",
+        bytes: 2048,
+        format: "markdown",
+        content: "## 小节\n\n**粗体** 与 `code`\n\n| a | b |\n|---|---|\n| 1 | 2 |",
+        truncated: false,
+      },
+      error: null,
+    },
+  });
+  const panel = registered.get("sidebar.right.pane.tab:@wayblink/using-memory-dsh/panel");
+  const text = JSON.stringify(panel({}));
+
+  for (const type of ['"h2"', '"strong"', '"code"', '"table"', '"th"']) {
+    assert.ok(text.includes(type), `missing rendered element ${type}`);
+  }
+  assert.ok(text.includes("粗体"));
+});
+
+test("HTML documents preview through the sandboxed raw route, not inline text", () => {
+  const htmlSummary = {
+    ...SUMMARY,
+    docs: [
+      {
+        path: "design.html",
+        title: "Design",
+        type: "wiki",
+        modified: "2026-11-12",
+        projects: [],
+        summary: "",
+        format: "html",
+      },
+    ],
+  };
+  const registered = mount(htmlSummary, {
+    openDoc: "design.html",
+    docState: {
+      path: "design.html",
+      status: "ready",
+      data: { path: "design.html", title: "Design", summary: "", bytes: 204800, format: "html", content: "", truncated: false },
+      error: null,
+    },
+  });
+  const panel = registered.get("sidebar.right.pane.tab:@wayblink/using-memory-dsh/panel");
+  const text = JSON.stringify(panel({}));
+
+  assert.ok(text.includes('"iframe"'), "an HTML document must render in an iframe");
+  assert.ok(text.includes("api/umem/doc/raw?path=design.html"), "the iframe must load the raw route");
+  assert.ok(text.includes('"sandbox":""'), "the iframe must be sandboxed");
 });
 
 test("the filter narrows all three sections and reports the remainder", () => {

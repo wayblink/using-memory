@@ -114,7 +114,28 @@ test("the document catalogue is mapped, sorted newest first, and counted whole",
     modified: "2026-01-01",
     projects: ["using-memory"],
     summary: "summary 1",
+    format: "markdown",
   });
+});
+
+test("the catalogue names each document's preview format", () => {
+  const summary = buildSummary({
+    status: cli(STATUS),
+    snapshot: cli(
+      snapshotOf({
+        docs_index: [
+          { path: "design.html", title: "Design", type: "wiki", modified: "2026-01-02", projects: [] },
+          { path: "notes.md", title: "Notes", type: "wiki", modified: "2026-01-01", projects: [] },
+          { path: "readme.txt", title: "Readme", type: "wiki", modified: "2026-01-01", projects: [] },
+        ],
+      }),
+    ),
+  });
+
+  assert.deepEqual(
+    summary.docs.map((doc) => doc.format),
+    ["html", "markdown", "text"],
+  );
 });
 
 test("memory entries keep their full text, not the injected title", () => {

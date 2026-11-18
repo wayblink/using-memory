@@ -19,7 +19,8 @@
  *    many sessions while Pi's hook state was a process global.
  */
 
-import { existsSync } from "node:fs";
+import { createReadStream, existsSync, statSync } from "node:fs";
+import { Readable } from "node:stream";
 
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { defineTool } from "@deepseek-ai/dsh-tools";
@@ -44,9 +45,50 @@ const SECTION_ORDER = 150;
 const SNAPSHOT_TIMEOUT_MS = 15_000;
 const STATUS_TIMEOUT_MS = 10_000;
 const DOC_TIMEOUT_MS = 15_000;
-/** Longest document body the panel receives; a preview, not a file transfer. */
-const DOC_TEXT_LIMIT = 12_000;
+/**
+ * Longest text body the panel receives inline. Markdown documents in this store
+ * run to ~65 KB, so the old 12 KB cut every long design note mid-table; HTML is
+ * not sent inline at all — the browser loads it from `/api/umem/doc/raw`.
+ */
+const DOC_TEXT_LIMIT = 200_000;
 const DOC_CACHE_TTL_MS = 60_000;
+
+/** Document formats the panel can preview, keyed by file extension. */
+const DOC_FORMATS = new Map([
+  ["md", "markdown"],
+  ["markdown", "markdown"],
+  ["html", "html"],
+  ["htm", "html"],
+  ["txt", "text"],
+]);
+
+/** @param {string} name @returns {"markdown" | "html" | "text"} */
+function docFormatOf(name) {
+  const match = /\.([a-z0-9]+)$/i.exec(String(name));
+  return match === null ? "text" : (DOC_FORMATS.get(match[1].toLowerCase()) ?? "text");
+}
+
+/**
+ * Reject a document name before it reaches a process or the filesystem. The CLI
+ * validates too; this keeps a malformed request from spawning anything.
+ * @param {string} name
+ */
+function validDocName(name) {
+  return name !== "" && !name.startsWith("/") && !name.includes("..") && !name.includes("\\");
+}
+
+/** A caller mistake the document routes can answer with their own status. */
+class DocRequestError extends Error {
+  /**
+   * @param {string} message
+   * @param {number} status
+   */
+  constructor(message, status) {
+    super(message);
+    this.name = "DocRequestError";
+    this.status = status;
+  }
+}
 
 /**
  * Cap on the model-facing tool result. A bare `load` can return hundreds of
@@ -457,15 +499,16 @@ export function apply(ctx, rowConfig = {}) {
     };
 
     /**
-     * Document bodies, cached per path. A click is one CLI call; the same click
-     * twice, or two clients on the same document, should not run it twice.
-     * @type {Map<string, { at: number, value: unknown }>}
+     * One document: its metadata plus the absolute file the CLI resolved. The
+     * file stays here (the JSON payload gets `path`, not the filesystem path) and
+     * is what `/doc/raw` streams.
+     * @type {Map<string, { at: number, file: string, value: unknown }>}
      */
     const docs = new Map();
 
     const readDoc = async (name) => {
       const hit = docs.get(name);
-      if (hit !== undefined && Date.now() - hit.at < DOC_CACHE_TTL_MS) return hit.value;
+      if (hit !== undefined && Date.now() - hit.at < DOC_CACHE_TTL_MS) return hit;
       const { code, stdout, output } = await run(
         ["load", "--json", "--brief", "--doc", name],
         undefined,
@@ -483,26 +526,46 @@ export function apply(ctx, rowConfig = {}) {
       const entry = hits.find((item) => item?.metadata?.path === name) ?? hits[0];
       if (entry === undefined) throw new Error(`no document named ${name}`);
       const metadata = entry.metadata ?? {};
+      const file = typeof entry.path === "string" ? entry.path : "";
+      const format = docFormatOf(file === "" ? name : file);
       const content = String(entry.content ?? "");
-      const value = {
-        path: String(metadata.path ?? name),
-        title: String(metadata.title ?? ""),
-        type: String(metadata.type ?? ""),
-        modified: String(metadata.modified ?? "").slice(0, 10),
-        projects: Array.isArray(metadata.projects) ? metadata.projects.map(String) : [],
-        tags: Array.isArray(metadata.tags) ? metadata.tags.map(String) : [],
-        summary: String(metadata.summary ?? ""),
-        content: content.slice(0, DOC_TEXT_LIMIT),
-        truncated: content.length > DOC_TEXT_LIMIT,
+      let bytes = content.length;
+      if (file !== "") {
+        try {
+          const stat = statSync(file);
+          if (stat.isFile()) bytes = stat.size;
+        } catch {
+          // Keep the character count; the file is unreadable and the raw route
+          // will report it.
+        }
+      }
+      const hitEntry = {
+        at: Date.now(),
+        file,
+        value: {
+          path: String(metadata.path ?? name),
+          title: String(metadata.title ?? ""),
+          type: String(metadata.type ?? ""),
+          modified: String(metadata.modified ?? "").slice(0, 10),
+          projects: Array.isArray(metadata.projects) ? metadata.projects.map(String) : [],
+          tags: Array.isArray(metadata.tags) ? metadata.tags.map(String) : [],
+          summary: String(metadata.summary ?? ""),
+          format,
+          bytes,
+          // An HTML preview is rendered from the raw route, so shipping it here
+          // would be a multi-megabyte JSON answer nobody reads.
+          content: format === "html" ? "" : content.slice(0, DOC_TEXT_LIMIT),
+          truncated: format !== "html" && content.length > DOC_TEXT_LIMIT,
+        },
       };
-      docs.set(name, { at: Date.now(), value });
+      docs.set(name, hitEntry);
       // A panel session opens a handful of documents; keeping the map at a
       // page of them bounds memory without an eviction policy to reason about.
       if (docs.size > 24) {
         const oldest = docs.keys().next().value;
         if (oldest !== undefined) docs.delete(oldest);
       }
-      return value;
+      return hitEntry;
     };
 
     /** @param {unknown} value @param {number} [status] */
@@ -514,6 +577,12 @@ export function apply(ctx, rowConfig = {}) {
 
     const failure = (error, status = 500) =>
       jsonResponse({ error: error instanceof Error ? error.message : String(error) }, status);
+
+    const readDocName = (request) => {
+      const name = new URL(request.url).searchParams.get("path") ?? "";
+      if (!validDocName(name)) throw new DocRequestError("invalid document path", 400);
+      return name;
+    };
 
     ctx.effect(() =>
       webServer.register({
@@ -535,17 +604,43 @@ export function apply(ctx, rowConfig = {}) {
         path: "/api/umem/doc",
         resource: async (request) => {
           try {
-            const name = new URL(request.url).searchParams.get("path") ?? "";
-            // The CLI validates the name too; rejecting the obvious escapes here
-            // keeps a malformed request from spawning a process at all.
-            if (name === "" || name.startsWith("/") || name.includes("..") || name.includes("\\")) {
-              return failure("invalid document path", 400);
-            }
-            return jsonResponse(await readDoc(name));
+            return jsonResponse((await readDoc(readDocName(request))).value);
           } catch (error) {
+            if (error instanceof DocRequestError) return failure(error.message, error.status);
             const message = error instanceof Error ? error.message : String(error);
             // A name that matches nothing in the index is the caller's mistake,
             // not a broken store.
+            return failure(message, message.startsWith("no document named") ? 404 : 500);
+          }
+        },
+      }),
+    );
+
+    // The raw body for the HTML preview. The panel renders it in a sandboxed
+    // iframe; `sandbox` in the CSP keeps scripts and forms off even when the URL
+    // is opened on its own, and the header stays off the app's origin.
+    ctx.effect(() =>
+      webServer.register({
+        kind: "exact",
+        path: "/api/umem/doc/raw",
+        resource: async (request) => {
+          try {
+            const hit = await readDoc(readDocName(request));
+            if (hit.file === "") throw new DocRequestError("document has no file", 404);
+            const format = docFormatOf(hit.file);
+            return new Response(Readable.toWeb(createReadStream(hit.file)), {
+              headers: {
+                "content-type":
+                  format === "html" ? "text/html; charset=utf-8" : "text/plain; charset=utf-8",
+                "content-security-policy":
+                  "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data: https: http:; font-src data: https: http:; media-src data: https: http:",
+                "x-content-type-options": "nosniff",
+                "cache-control": "no-store",
+              },
+            });
+          } catch (error) {
+            if (error instanceof DocRequestError) return failure(error.message, error.status);
+            const message = error instanceof Error ? error.message : String(error);
             return failure(message, message.startsWith("no document named") ? 404 : 500);
           }
         },

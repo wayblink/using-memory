@@ -60,7 +60,7 @@ window.__ModuleLoader__.load({
             padding: "0 6px",
             height: 18,
             borderRadius: 9,
-            font: "500 11px/1 inherit",
+            fontWeight: 500, fontSize: 11, lineHeight: 1,
             color: strong ? "inherit" : muted,
             background: wash,
             border: `1px solid ${line}`,
@@ -95,7 +95,7 @@ window.__ModuleLoader__.load({
             borderRadius: 9,
             background: wash,
             border: `1px solid ${line}`,
-            font: "500 11px/1.5 inherit",
+            fontWeight: 500, fontSize: 11, lineHeight: 1.5,
             color: muted,
           },
         },
@@ -109,7 +109,7 @@ window.__ModuleLoader__.load({
     function emptyLine(text) {
       return h(
         "div",
-        { key: `empty:${text}`, style: { font: "400 11.5px/1.45 inherit", color: T.caption, padding: "2px" } },
+        { key: `empty:${text}`, style: { fontWeight: 400, fontSize: 11.5, lineHeight: 1.45, color: T.caption, padding: "2px" } },
         text,
       );
     }
@@ -159,7 +159,7 @@ window.__ModuleLoader__.load({
             outline: "none",
             background: "transparent",
             color: T.text,
-            font: "400 12px/1 inherit",
+            fontWeight: 400, fontSize: 12, lineHeight: 1,
           },
         }),
         value === ""
@@ -176,7 +176,7 @@ window.__ModuleLoader__.load({
                   background: "transparent",
                   color: T.text3,
                   cursor: "pointer",
-                  font: "500 13px/1 inherit",
+                  fontWeight: 500, fontSize: 13, lineHeight: 1,
                   padding: 0,
                 },
               },
@@ -244,14 +244,14 @@ window.__ModuleLoader__.load({
           h("span", { style: { width: 8, height: 8, borderRadius: 999, background: hue, flex: "0 0 auto" } }),
           h(
             "span",
-            { style: { font: "700 11px/1.2 inherit", letterSpacing: "0.06em", textTransform: "uppercase", color: hue } },
+            { style: { fontWeight: 700, fontSize: 11, lineHeight: 1.2, letterSpacing: "0.06em", textTransform: "uppercase", color: hue } },
             title,
           ),
           h(
             "span",
             {
               style: {
-                font: "600 10.5px/1 inherit",
+                fontWeight: 600, fontSize: 10.5, lineHeight: 1,
                 color: hue,
                 background: `color-mix(in srgb, ${hue} 16%, transparent)`,
                 border: `1px solid color-mix(in srgb, ${hue} 30%, transparent)`,
@@ -263,10 +263,10 @@ window.__ModuleLoader__.load({
             String(count),
           ),
           shown !== undefined && shown < count
-            ? h("span", { style: { font: "500 10px/1 inherit", color: T.text3 } }, `${shown} shown`)
+            ? h("span", { style: { fontWeight: 500, fontSize: 10, lineHeight: 1, color: T.text3 } }, `${shown} shown`)
             : null,
           h("span", { style: { flex: "1 1 auto" } }),
-          h("span", { style: { font: "600 10px/1 inherit", color: T.text3 } }, collapsed ? "▸" : "▾"),
+          h("span", { style: { fontWeight: 600, fontSize: 10, lineHeight: 1, color: T.text3 } }, collapsed ? "▸" : "▾"),
         ),
         collapsed ? null : h("div", { style: { display: "flex", flexDirection: "column", gap: 4, padding: 8 } }, children),
       );
@@ -309,7 +309,7 @@ window.__ModuleLoader__.load({
             {
               style: {
                 flex: "1 1 auto",
-                font: "400 12px/1.5 inherit",
+                fontWeight: 400, fontSize: 12, lineHeight: 1.5,
                 color: T.text2,
                 overflowWrap: "anywhere",
                 ...(expanded
@@ -326,7 +326,7 @@ window.__ModuleLoader__.load({
                 {
                   style: {
                     flex: "0 0 auto",
-                    font: "500 9.5px/1.7 inherit",
+                    fontWeight: 500, fontSize: 9.5, lineHeight: 1.7,
                     color: T.text3,
                     background: wash,
                     border: `1px solid ${line}`,
@@ -353,9 +353,396 @@ window.__ModuleLoader__.load({
         .trim();
     }
 
+    /* ---------------------------- document preview ---------------------------- */
+
+    const DOC_FORMAT_BY_EXT = { md: "markdown", markdown: "markdown", html: "html", htm: "html", txt: "text" };
+
+    function docFormat(path) {
+      const match = /\.([a-z0-9]+)$/i.exec(String(path));
+      return match === null ? "text" : (DOC_FORMAT_BY_EXT[match[1].toLowerCase()] ?? "text");
+    }
+
+    function docExtension(path) {
+      const match = /\.([a-z0-9]+)$/i.exec(String(path));
+      return match === null ? "file" : match[1].toLowerCase();
+    }
+
+    function humanSize(bytes) {
+      if (typeof bytes !== "number" || Number.isNaN(bytes) || bytes <= 0) return "";
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    /** The HTML preview loads the stored file itself, not a truncated copy. */
+    function rawDocUrl(name) {
+      const query = `api/umem/doc/raw?path=${encodeURIComponent(name)}`;
+      try {
+        return new URL(`/${query}`, location.origin).toString();
+      } catch {
+        const candidates = routeUrls(query);
+        return candidates.length > 0 ? candidates[0] : "";
+      }
+    }
+
+    /**
+     * A small Markdown renderer: the docs in this store use headings, fenced
+     * code, tables, list nesting, blockquotes and inline emphasis. Rendering is
+     * React elements, never HTML strings, so document text cannot inject markup.
+     */
+    const MD = {
+      wrap: { fontWeight: 400, fontSize: 12, lineHeight: 1.6, color: T.text2, overflowWrap: "anywhere" },
+      headings: [
+        { fontWeight: 700, fontSize: 15, lineHeight: 1.35, margin: "12px 0 6px", color: T.text },
+        { fontWeight: 700, fontSize: 14, lineHeight: 1.35, margin: "12px 0 5px", color: T.text },
+        { fontWeight: 700, fontSize: 13, lineHeight: 1.4, margin: "10px 0 4px", color: T.text },
+        { fontWeight: 650, fontSize: 12.5, lineHeight: 1.4, margin: "9px 0 4px", color: T.text },
+        { fontWeight: 650, fontSize: 12, lineHeight: 1.4, margin: "8px 0 3px", color: T.text },
+        { fontWeight: 650, fontSize: 12, lineHeight: 1.4, margin: "8px 0 3px", color: T.text3 },
+      ],
+      p: { margin: "6px 0", fontWeight: 400, fontSize: 12, lineHeight: 1.6, color: T.text2, overflowWrap: "anywhere" },
+      pre: {
+        margin: "8px 0",
+        padding: "8px 10px",
+        borderRadius: 6,
+        background: T.layer1,
+        border: `1px solid ${T.border1}`,
+        overflow: "auto",
+        maxHeight: 260,
+      },
+      codeBlock: {
+        font: "400 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace",
+        whiteSpace: "pre",
+        color: T.text,
+      },
+      code: {
+        font: "400 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace",
+        background: wash,
+        border: `1px solid ${line}`,
+        borderRadius: 4,
+        padding: "0 3px",
+      },
+      list: { margin: "6px 0", paddingLeft: 18, fontWeight: 400, fontSize: 12, lineHeight: 1.6, color: T.text2 },
+      li: { margin: "2px 0" },
+      quote: {
+        margin: "8px 0",
+        padding: "2px 10px",
+        borderLeft: `3px solid color-mix(in srgb, ${HUE.spec} 45%, transparent)`,
+        background: T.layer1,
+        color: T.text2,
+      },
+      hr: { border: 0, borderTop: `1px solid ${T.border1}`, margin: "10px 0" },
+      table: { borderCollapse: "collapse", width: "100%", margin: "8px 0", fontWeight: 400, fontSize: 11.5, lineHeight: 1.5 },
+      th: {
+        border: `1px solid ${T.border1}`,
+        padding: "3px 6px",
+        background: wash,
+        textAlign: "left",
+        color: T.text,
+        fontWeight: 600, fontSize: 11, lineHeight: 1.5,
+      },
+      td: { border: `1px solid ${T.border1}`, padding: "3px 6px", color: T.text2, verticalAlign: "top" },
+      link: { color: T.accent, textDecoration: "underline" },
+    };
+
+    const MD_LINK_RE = /^(https?:|mailto:)/i;
+
+    function mdInlineNodes(text, prefix) {
+      const nodes = [];
+      let rest = String(text);
+      let key = 0;
+      const token = /(`[^`\n]+`)|(\*\*[^*]+\*\*)|(__[^_]+__)|(~~[^~]+~~)|(!?\[[^\]]*\]\([^)\s]+\))|(\*[^*\n]+\*)|(_[^_\n]+_)/;
+      while (rest !== "") {
+        const match = token.exec(rest);
+        if (match === null) {
+          nodes.push(rest);
+          break;
+        }
+        if (match.index > 0) nodes.push(rest.slice(0, match.index));
+        const value = match[0];
+        const keyName = `${prefix}:${key}`;
+        key += 1;
+        if (value.startsWith("`")) {
+          nodes.push(h("code", { key: keyName, style: MD.code }, value.slice(1, -1)));
+        } else if (value.startsWith("**") || value.startsWith("__")) {
+          nodes.push(h("strong", { key: keyName }, ...mdInlineNodes(value.slice(2, -2), keyName)));
+        } else if (value.startsWith("~~")) {
+          nodes.push(h("del", { key: keyName }, ...mdInlineNodes(value.slice(2, -2), keyName)));
+        } else if (value.startsWith("[") || value.startsWith("![")) {
+          const image = value.startsWith("!");
+          const body = image ? value.slice(1) : value;
+          const split = body.indexOf("](");
+          const label = body.slice(1, split);
+          const href = body.slice(split + 2, -1);
+          if (!image && MD_LINK_RE.test(href)) {
+            nodes.push(
+              h(
+                "a",
+                { key: keyName, href, target: "_blank", rel: "noreferrer noopener", style: MD.link },
+                ...mdInlineNodes(label, keyName),
+              ),
+            );
+          } else {
+            nodes.push(...mdInlineNodes(label, keyName));
+          }
+        } else {
+          nodes.push(h("em", { key: keyName }, ...mdInlineNodes(value.slice(1, -1), keyName)));
+        }
+        rest = rest.slice(match.index + value.length);
+      }
+      return nodes;
+    }
+
+    function mdCells(line) {
+      return line
+        .trim()
+        .replace(/^\|/, "")
+        .replace(/\|$/, "")
+        .split("|")
+        .map((cell) => cell.trim());
+    }
+
+    function mdList(lines, start, prefix) {
+      const first = /^(\s*)([-*+]|\d+\.)\s+/.exec(lines[start]);
+      const indent = first[1].length;
+      const ordered = /^\d+\./.test(first[2]);
+      const items = [];
+      let index = start;
+      let count = 0;
+      while (index < lines.length) {
+        const match = /^(\s*)([-*+]|\d+\.)\s+(.*)$/.exec(lines[index]);
+        if (match === null || match[1].length !== indent || /^\d+\./.test(match[2]) !== ordered) break;
+        const text = [match[3]];
+        const nested = [];
+        index += 1;
+        while (index < lines.length) {
+          const child = /^(\s*)([-*+]|\d+\.)\s+(.*)$/.exec(lines[index]);
+          if (child !== null && child[1].length > indent) {
+            const sub = mdList(lines, index, `${prefix}:n${count}`);
+            nested.push(sub.element);
+            index = sub.next;
+            continue;
+          }
+          if (lines[index].trim() !== "") {
+            if (/^\s+\S/.test(lines[index]) && child === null) {
+              text.push(lines[index].trim());
+              index += 1;
+              continue;
+            }
+            break;
+          }
+          const peek = /^(\s*)([-*+]|\d+\.)\s+/.exec(lines[index + 1] ?? "");
+          if (peek !== null && peek[1].length >= indent) {
+            index += 1;
+            continue;
+          }
+          break;
+        }
+        items.push(
+          h(
+            "li",
+            { key: `${prefix}:i${count}`, style: MD.li },
+            ...mdInlineNodes(text.join(" "), `${prefix}:t${count}`),
+            ...nested,
+          ),
+        );
+        count += 1;
+      }
+      return {
+        element: h(ordered ? "ol" : "ul", { key: `${prefix}:list`, style: MD.list }, ...items),
+        next: index,
+      };
+    }
+
+    function mdBlocks(source, prefix) {
+      const lines = String(source).replace(/\r\n?/g, "\n").split("\n");
+      const blocks = [];
+      let index = 0;
+      const keyOf = () => `${prefix}:b${blocks.length}`;
+      while (index < lines.length) {
+        const line = lines[index];
+        if (line.trim() === "") {
+          index += 1;
+          continue;
+        }
+
+        const fence = /^\s*```+\s*[\w+#-]*\s*$/.exec(line);
+        if (fence !== null) {
+          index += 1;
+          const body = [];
+          while (index < lines.length && !/^\s*```+\s*$/.test(lines[index])) {
+            body.push(lines[index]);
+            index += 1;
+          }
+          if (index < lines.length) index += 1;
+          blocks.push(
+            h("pre", { key: keyOf(), style: MD.pre }, h("code", { style: MD.codeBlock }, body.join("\n"))),
+          );
+          continue;
+        }
+
+        const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+        if (heading !== null) {
+          const level = heading[1].length;
+          blocks.push(
+            h(`h${level}`, { key: keyOf(), style: MD.headings[level - 1] }, ...mdInlineNodes(heading[2], keyOf())),
+          );
+          index += 1;
+          continue;
+        }
+
+        if (/^\s*((\*\s*){3,}|(-\s*){3,}|(_\s*){3,})$/.test(line)) {
+          blocks.push(h("hr", { key: keyOf(), style: MD.hr }));
+          index += 1;
+          continue;
+        }
+
+        if (/^\s*>/.test(line)) {
+          const quote = [];
+          while (index < lines.length && /^\s*>/.test(lines[index])) {
+            quote.push(lines[index].replace(/^\s*>\s?/, ""));
+            index += 1;
+          }
+          blocks.push(h("blockquote", { key: keyOf(), style: MD.quote }, ...mdBlocks(quote.join("\n"), keyOf())));
+          continue;
+        }
+
+        if (
+          /^\s*\|/.test(line) &&
+          index + 1 < lines.length &&
+          /^-/.test(lines[index + 1].replace(/[|\s]/g, "").replace(/^:/, "")) &&
+          /^[\s|:-]+$/.test(lines[index + 1])
+        ) {
+          const header = mdCells(line);
+          index += 2;
+          const rows = [];
+          while (index < lines.length && /^\s*\|/.test(lines[index])) {
+            rows.push(mdCells(lines[index]));
+            index += 1;
+          }
+          blocks.push(
+            h(
+              "table",
+              { key: keyOf(), style: MD.table },
+              h(
+                "thead",
+                null,
+                h(
+                  "tr",
+                  null,
+                  ...header.map((cell, cellIndex) =>
+                    h("th", { key: `th:${cellIndex}`, style: MD.th }, ...mdInlineNodes(cell, `th:${cellIndex}`)),
+                  ),
+                ),
+              ),
+              h(
+                "tbody",
+                null,
+                ...rows.map((row, rowIndex) =>
+                  h(
+                    "tr",
+                    { key: `tr:${rowIndex}` },
+                    ...row.map((cell, cellIndex) =>
+                      h(
+                        "td",
+                        { key: `td:${cellIndex}`, style: MD.td },
+                        ...mdInlineNodes(cell, `td:${rowIndex}:${cellIndex}`),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          continue;
+        }
+
+        if (/^\s*([-*+]|\d+\.)\s+/.test(line)) {
+          const list = mdList(lines, index, prefix);
+          blocks.push(list.element);
+          index = list.next;
+          continue;
+        }
+
+        const paragraph = [line];
+        index += 1;
+        while (index < lines.length) {
+          const next = lines[index];
+          if (
+            next.trim() === "" ||
+            /^(#{1,6}\s|```|\s*>)/.test(next) ||
+            /^\s*([-*+]|\d+\.)\s+/.test(next) ||
+            /^\s*\|/.test(next)
+          ) {
+            break;
+          }
+          paragraph.push(next);
+          index += 1;
+        }
+        blocks.push(h("p", { key: keyOf(), style: MD.p }, ...mdInlineNodes(paragraph.join(" "), keyOf())));
+      }
+      return blocks;
+    }
+
     function docDetail(doc, state) {
+      const format = docFormat(doc.path);
       const body = state && state.status === "ready" ? state.data : null;
-      const content = body === null ? "" : previewText(String(body.content ?? ""), doc.path);
+      const loading = state === undefined || state === null || state.status === "loading";
+      const failed = state !== undefined && state !== null && state.status === "error";
+      const meta = [
+        docExtension(doc.path).toUpperCase(),
+        body !== null && typeof body.bytes === "number" ? humanSize(body.bytes) : "",
+      ]
+        .filter((part) => part !== "")
+        .join(" · ");
+
+      const content = body === null ? "" : String(body.content ?? "");
+      const preview =
+        format === "html"
+          ? h("iframe", {
+              key: "html",
+              src: rawDocUrl(doc.path),
+              sandbox: "",
+              title: doc.title === "" ? doc.path : doc.title,
+              style: {
+                width: "100%",
+                height: 420,
+                border: `1px solid ${T.border1}`,
+                borderRadius: 6,
+                background: "#fff",
+                display: "block",
+              },
+            })
+          : format === "markdown"
+            ? body === null
+              ? null
+              : h(
+                  "div",
+                  { key: "markdown", style: { maxHeight: 420, overflow: "auto", padding: "2px 2px 0", ...MD.wrap } },
+                  ...mdBlocks(content, "md"),
+                )
+            : body === null
+              ? null
+              : h(
+                  "pre",
+                  {
+                    key: "text",
+                    style: {
+                      margin: 0,
+                      padding: "6px 8px",
+                      borderRadius: 6,
+                      background: T.base,
+                      border: `1px solid ${T.border1}`,
+                      font: "400 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace",
+                      whiteSpace: "pre-wrap",
+                      wordBreak: "break-word",
+                      maxHeight: 420,
+                      overflow: "auto",
+                    },
+                  },
+                  content,
+                );
+
       return h(
         "div",
         {
@@ -370,46 +757,38 @@ window.__ModuleLoader__.load({
         },
         h(
           "div",
-          { style: { font: "400 10.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace", color: T.text3, overflowWrap: "anywhere" } },
-          doc.path,
+          { style: { display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" } },
+          h(
+            "span",
+            {
+              style: {
+                font: "400 10.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace",
+                color: T.text3,
+                overflowWrap: "anywhere",
+              },
+            },
+            doc.path,
+          ),
+          meta === "" ? null : h("span", { style: { fontWeight: 500, fontSize: 9.5, lineHeight: 1.5, color: T.text3 } }, meta),
         ),
         body?.summary
-          ? h("div", { style: { font: "400 11.5px/1.5 inherit", color: T.text2 } }, String(body.summary))
+          ? h("div", { style: { fontWeight: 400, fontSize: 11.5, lineHeight: 1.5, color: T.text2 } }, String(body.summary))
           : null,
-        state?.status === "loading"
-          ? h("div", { style: { font: "400 11.5px/1.4 inherit", color: T.text3 } }, "Reading the document…")
+        loading && format !== "html"
+          ? h("div", { style: { fontWeight: 400, fontSize: 11.5, lineHeight: 1.4, color: T.text3 } }, "Reading the document…")
           : null,
-        state?.status === "error"
+        failed
           ? h(
               "div",
-              { style: { font: "400 11.5px/1.4 inherit", color: T.warn, overflowWrap: "anywhere" } },
+              { style: { fontWeight: 400, fontSize: 11.5, lineHeight: 1.4, color: T.warn, overflowWrap: "anywhere" } },
               `Could not read it: ${state.error}`,
             )
           : null,
-        content === ""
-          ? null
-          : h(
-              "pre",
-              {
-                style: {
-                  margin: 0,
-                  padding: "6px 8px",
-                  borderRadius: 6,
-                  background: T.base,
-                  border: `1px solid ${T.border1}`,
-                  font: "400 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace",
-                  whiteSpace: "pre-wrap",
-                  wordBreak: "break-word",
-                  maxHeight: 280,
-                  overflow: "auto",
-                },
-              },
-              content,
-            ),
+        preview,
         body?.truncated
           ? h(
               "div",
-              { style: { font: "400 10.5px/1.4 inherit", color: T.text3 } },
+              { style: { fontWeight: 400, fontSize: 10.5, lineHeight: 1.4, color: T.text3 } },
               "Preview clipped; open the file for the whole document.",
             )
           : null,
@@ -452,7 +831,7 @@ window.__ModuleLoader__.load({
               "div",
               {
                 style: {
-                  font: "500 12px/1.35 inherit",
+                  fontWeight: 500, fontSize: 12, lineHeight: 1.35,
                   color: T.text,
                   overflowWrap: "anywhere",
                   ...(expanded
@@ -469,7 +848,7 @@ window.__ModuleLoader__.load({
                 "span",
                 {
                   style: {
-                    font: "600 9px/1.6 inherit",
+                    fontWeight: 600, fontSize: 9, lineHeight: 1.6,
                     letterSpacing: "0.03em",
                     textTransform: "uppercase",
                     color: HUE.doc,
@@ -484,14 +863,31 @@ window.__ModuleLoader__.load({
               ),
               h(
                 "span",
-                { style: { font: "400 10.5px/1.4 inherit", color: T.text3 } },
+                {
+                  style: {
+                    font: "600 8.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace",
+                    letterSpacing: "0.04em",
+                    textTransform: "uppercase",
+                    color: T.text3,
+                    background: wash,
+                    border: `1px solid ${line}`,
+                    borderRadius: 4,
+                    padding: "0 4px",
+                    whiteSpace: "nowrap",
+                  },
+                },
+                docExtension(doc.path),
+              ),
+              h(
+                "span",
+                { style: { fontWeight: 400, fontSize: 10.5, lineHeight: 1.4, color: T.text3 } },
                 [doc.modified, ...(doc.projects ?? []).map((project) => `#${project}`)]
                   .filter((part) => part !== "")
                   .join(" · "),
               ),
             ),
           ),
-          h("span", { style: { flex: "0 0 auto", color: T.text3, font: "600 10px/1.6 inherit" } }, expanded ? "▾" : "▸"),
+          h("span", { style: { flex: "0 0 auto", color: T.text3, fontWeight: 600, fontSize: 10, lineHeight: 1.6 } }, expanded ? "▾" : "▸"),
         ),
         expanded ? docDetail(doc, state) : null,
       );
@@ -504,9 +900,9 @@ window.__ModuleLoader__.load({
     function memoryRow(entry, key, expanded, onToggle) {
       const meta = [
         entry.tag === "" ? null : chip(entry.tag),
-        entry.date === "" ? null : h("span", { style: { font: "400 10.5px/1.4 inherit", color: T.text3 } }, entry.date),
+        entry.date === "" ? null : h("span", { style: { fontWeight: 400, fontSize: 10.5, lineHeight: 1.4, color: T.text3 } }, entry.date),
         ...(Array.isArray(entry.projects) ? entry.projects : []).map((project) =>
-          h("span", { key: `project:${project}`, style: { font: "400 10.5px/1.4 inherit", color: T.text3 } }, `#${project}`),
+          h("span", { key: `project:${project}`, style: { fontWeight: 400, fontSize: 10.5, lineHeight: 1.4, color: T.text3 } }, `#${project}`),
         ),
       ].filter(Boolean);
       return h(
@@ -541,7 +937,7 @@ window.__ModuleLoader__.load({
             "div",
             {
               style: {
-                font: "400 12px/1.5 inherit",
+                fontWeight: 400, fontSize: 12, lineHeight: 1.5,
                 color: T.text2,
                 overflowWrap: "anywhere",
                 ...(expanded
@@ -561,7 +957,7 @@ window.__ModuleLoader__.load({
       const shown = Array.isArray(data[key]) ? data[key].length : 0;
       return h(
         "div",
-        { key: `truncated:${key}`, style: { font: "400 10.5px/1.5 inherit", color: T.text3, padding: "2px 2px 0" } },
+        { key: `truncated:${key}`, style: { fontWeight: 400, fontSize: 10.5, lineHeight: 1.5, color: T.text3, padding: "2px 2px 0" } },
         `Showing ${shown} of ${totalOf(data, key)} ${noun}. Narrow it with a filter, or run \`umem load\` for the full list.`,
       );
     }
@@ -593,7 +989,7 @@ window.__ModuleLoader__.load({
       return h(
         "div",
         { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
-        h("span", { style: { font: "600 12px/1.2 inherit" } }, "memory"),
+        h("span", { style: { fontWeight: 600, fontSize: 12, lineHeight: 1.2 } }, "memory"),
         chip(action ? String(action) : "umem", true),
         ...extra,
       );
@@ -730,7 +1126,7 @@ window.__ModuleLoader__.load({
         "div",
         {
           key: `truncated:${key}`,
-          style: { font: "400 11px/1.5 inherit", color: T.text3, padding: "2px 2px 0" },
+          style: { fontWeight: 400, fontSize: 11, lineHeight: 1.5, color: T.text3, padding: "2px 2px 0" },
         },
         `Showing the ${order} ${shown} of ${totalOf(data, key)} ${noun} — run \`umem load\` for the rest.`,
       );
@@ -857,12 +1253,12 @@ window.__ModuleLoader__.load({
           h(
             "div",
             { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" } },
-            h("span", { style: { font: "650 14px/1.2 inherit", letterSpacing: "-0.01em" } }, "Memory"),
+            h("span", { style: { fontWeight: 650, fontSize: 14, lineHeight: 1.2, letterSpacing: "-0.01em" } }, "Memory"),
             data?.mode && data.mode !== "memory"
               ? chip(data.mode === "no_memory" ? "not configured" : data.mode)
               : null,
             at !== null
-              ? h("span", { style: { font: "400 10.5px/1 inherit", color: T.caption } }, new Date(at).toLocaleTimeString())
+              ? h("span", { style: { fontWeight: 400, fontSize: 10.5, lineHeight: 1, color: T.caption } }, new Date(at).toLocaleTimeString())
               : null,
             h("span", { style: { flex: "1 1 auto" } }),
             h(
@@ -878,7 +1274,7 @@ window.__ModuleLoader__.load({
                   border: `1px solid ${T.border1}`,
                   background: "transparent",
                   color: T.text2,
-                  font: "500 11px/1 inherit",
+                  fontWeight: 500, fontSize: 11, lineHeight: 1,
                   cursor: "pointer",
                 },
               },
@@ -893,7 +1289,7 @@ window.__ModuleLoader__.load({
                 alignItems: "center",
                 gap: 10,
                 flexWrap: "wrap",
-                font: "500 11px/1.4 inherit",
+                fontWeight: 500, fontSize: 11, lineHeight: 1.4,
                 color: T.text3,
                 fontVariantNumeric: "tabular-nums",
               },
@@ -903,12 +1299,12 @@ window.__ModuleLoader__.load({
           searchInput(query, setQuery),
         ),
         status === "loading"
-          ? h("div", { style: { padding: "18px 14px", font: "400 12px/1.5 inherit", color: T.text3 } }, "Reading memory…")
+          ? h("div", { style: { padding: "18px 14px", fontWeight: 400, fontSize: 12, lineHeight: 1.5, color: T.text3 } }, "Reading memory…")
           : null,
         status === "error"
           ? h(
               "div",
-              { style: { padding: "16px 14px", font: "400 12px/1.5 inherit", color: T.text2 } },
+              { style: { padding: "16px 14px", fontWeight: 400, fontSize: 12, lineHeight: 1.5, color: T.text2 } },
               `Could not read memory: ${error}`,
             )
           : null,
@@ -941,7 +1337,7 @@ window.__ModuleLoader__.load({
                         {
                           key: `error:${index}`,
                           style: {
-                            font: "400 11.5px/1.5 inherit",
+                            fontWeight: 400, fontSize: 11.5, lineHeight: 1.5,
                             color: T.text2,
                             padding: "6px 9px",
                             borderRadius: 8,
@@ -1015,7 +1411,7 @@ window.__ModuleLoader__.load({
                         {
                           key: `warning:${index}`,
                           style: {
-                            font: "400 11.5px/1.5 inherit",
+                            fontWeight: 400, fontSize: 11.5, lineHeight: 1.5,
                             color: T.text2,
                             padding: "6px 9px",
                             borderRadius: 8,
@@ -1063,7 +1459,7 @@ window.__ModuleLoader__.load({
             border: `1px solid ${line}`,
             background: wash,
             color: "inherit",
-            font: "500 11px/1.2 inherit",
+            fontWeight: 500, fontSize: 11, lineHeight: 1.2,
             cursor: "pointer",
           },
         },
@@ -1200,7 +1596,7 @@ window.__ModuleLoader__.load({
       } catch (error) {
         return h(
           "div",
-          { style: { padding: "4px 2px", font: "400 12px/1.4 inherit", color: muted } },
+          { style: { padding: "4px 2px", fontWeight: 400, fontSize: 12, lineHeight: 1.4, color: muted } },
           `umem result could not be rendered: ${String(error && error.message ? error.message : error)}`,
         );
       }

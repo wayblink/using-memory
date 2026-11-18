@@ -128,9 +128,24 @@ function rulesOf(data) {
   return rows;
 }
 
+/** Document formats the panel knows how to preview, keyed by extension. */
+const DOC_FORMATS = new Map([
+  ["md", "markdown"],
+  ["markdown", "markdown"],
+  ["html", "html"],
+  ["htm", "html"],
+  ["txt", "text"],
+]);
+
+/** @param {string} path @returns {"markdown" | "html" | "text"} */
+function docFormatOf(path) {
+  const match = /\.([a-z0-9]+)$/i.exec(String(path));
+  return match === null ? "text" : (DOC_FORMATS.get(match[1].toLowerCase()) ?? "text");
+}
+
 /**
  * @param {Record<string, any> | null} data
- * @returns {{ path: string, title: string, type: string, modified: string, projects: string[], summary: string }[]}
+ * @returns {{ path: string, title: string, type: string, modified: string, projects: string[], summary: string, format: string }[]}
  */
 function docsOf(data) {
   const entries = Array.isArray(data?.docs_index) ? data.docs_index : [];
@@ -143,6 +158,7 @@ function docsOf(data) {
       modified: String(entry.modified ?? "").slice(0, 10),
       projects: Array.isArray(entry.projects) ? entry.projects.map((p) => String(p)) : [],
       summary: String(entry.summary ?? ""),
+      format: docFormatOf(String(entry.path ?? "")),
     }))
     .filter((entry) => entry.path !== "")
     .sort((a, b) => (a.modified < b.modified ? 1 : a.modified > b.modified ? -1 : 0));

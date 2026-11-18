@@ -30,19 +30,27 @@ The bundle also ships a browser half (`client.js`, declared through `dsh.client`
   there is something to report. The operation log is not shown: this panel is
   for the knowledge that outlives a session, not for the session's own trail.
   Rows expand in place: a rule shows its full text and the file that declares
-  it, a MEMORY entry shows its whole body, and a document row fetches the
-  document body and renders a preview (HTML is reduced to its text). The filter
-  box narrows all three sections at once and reports how many rows remain.
+  it, a MEMORY entry shows its whole body, and a document row opens a preview.
+  Every document row names its format (`MD`, `HTML`, `TXT`) beside the document
+  type; the preview matches it — Markdown is rendered (headings, tables, fenced
+  code, lists, quotes and inline emphasis, as React elements rather than injected
+  HTML), HTML is rendered in a sandboxed iframe that loads the stored file, and
+  plain text keeps its line breaks. The filter box narrows all three sections at
+  once and reports how many rows remain.
   Section headers are `flex: 0 0 auto` and sticky: a shrinkable section inside
   the scrolling column was compressed to the viewport, so the panel scrolled
   nowhere and clipped every list mid-row.
 - **Composer chip** — `memory N entries`, opening the panel.
 
-The panel and chip read two Host routes. `GET /api/umem/summary` runs `status`
+The panel and chip read three Host routes. `GET /api/umem/summary` runs `status`
 and `load` and reduces them to exact per-section totals plus bounded previews
 (200 rows per section, five warnings, cached for ten seconds and shared between
 concurrent clients). `GET /api/umem/doc?path=<name>` runs `load --doc <name>` and
-returns one document's metadata and body (12 000 characters, one-minute cache).
+returns one document's metadata — type, format, size — and its text body (200 000
+characters, one-minute cache). `GET /api/umem/doc/raw?path=<name>` streams the
+stored file itself for the HTML preview; it carries `text/html` with a
+`Content-Security-Policy: sandbox` header and `nosniff`, so scripts and forms
+stay disabled even if the URL is opened outside the panel.
 The chip and the section badges show the totals, so a store with 94 memory
 entries reads `94` — never the preview length — and a section that had to stop
 says `Showing 190 of 260 …`. A CLI call that fails becomes a `Problems` section
