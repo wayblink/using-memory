@@ -374,6 +374,14 @@ window.__ModuleLoader__.load({
       return match === null ? "file" : match[1].toLowerCase();
     }
 
+    /** The badge text: a Markdown file is spelled out, the rest are extensions. */
+    function docFormatLabel(path) {
+      const kind = docFormat(path);
+      if (kind === "markdown") return "markdown";
+      if (kind === "html") return "html";
+      return docExtension(path);
+    }
+
     function humanSize(bytes) {
       if (typeof bytes !== "number" || Number.isNaN(bytes) || bytes <= 0) return "";
       if (bytes < 1024) return `${bytes} B`;
@@ -697,7 +705,7 @@ window.__ModuleLoader__.load({
       const loading = state === undefined || state === null || state.status === "loading";
       const failed = state !== undefined && state !== null && state.status === "error";
       const meta = [
-        docExtension(doc.path).toUpperCase(),
+        docFormatLabel(doc.path).toUpperCase(),
         body !== null && typeof body.bytes === "number" ? humanSize(body.bytes) : "",
       ]
         .filter((part) => part !== "")
@@ -885,7 +893,7 @@ window.__ModuleLoader__.load({
                     whiteSpace: "nowrap",
                   },
                 },
-                docExtension(doc.path),
+                docFormatLabel(doc.path),
               ),
               h(
                 "span",

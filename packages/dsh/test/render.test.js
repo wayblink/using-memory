@@ -176,7 +176,7 @@ test("a document row names its file format", () => {
   const tree = panel({});
   const badge = find(
     tree,
-    (el) => el.type === "span" && Array.isArray(el.children) && el.children.join("") === "md",
+    (el) => el.type === "span" && Array.isArray(el.children) && el.children.join("") === "markdown",
   );
   assert.ok(badge !== null, "the document row must show its format badge");
 });
