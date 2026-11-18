@@ -81,6 +81,13 @@ window.__ModuleLoader__.load({
       warn: "#d13438",
     };
 
+    /** One accent per file format, so the badge reads without parsing the text. */
+    const FORMAT_HUE = {
+      markdown: "#7c3aed",
+      html: "#d97706",
+      text: "#64748b",
+    };
+
     /** A compact count pill for the inline tool view, where the panel's cards are too wide. */
     function stat(label, value) {
       return h(
@@ -797,6 +804,7 @@ window.__ModuleLoader__.load({
     }
 
     function docRow(doc, expanded, state, onToggle) {
+      const formatHue = FORMAT_HUE[docFormat(doc.path)] ?? FORMAT_HUE.text;
       return h(
         "div",
         {
@@ -866,14 +874,14 @@ window.__ModuleLoader__.load({
                 "span",
                 {
                   style: {
-                    font: "600 9px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace",
+                    font: "700 9.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace",
                     letterSpacing: "0.04em",
                     textTransform: "uppercase",
-                    color: T.text3,
-                    background: wash,
-                    border: `1px solid ${line}`,
-                    borderRadius: 4,
-                    padding: "0 4px",
+                    color: formatHue,
+                    background: `color-mix(in srgb, ${formatHue} 16%, transparent)`,
+                    border: `1px solid color-mix(in srgb, ${formatHue} 40%, transparent)`,
+                    borderRadius: 5,
+                    padding: "0 5px",
                     whiteSpace: "nowrap",
                   },
                 },
