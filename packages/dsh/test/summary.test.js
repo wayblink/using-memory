@@ -84,10 +84,25 @@ test("rules name the file that declares them", () => {
   const summary = buildSummary({ status: cli(STATUS), snapshot: cli(snapshotOf()) });
 
   assert.deepEqual(summary.rules, [
-    { text: "never force-push main", source: "SPEC.md" },
-    { text: "keep replies in Chinese", source: "SPEC.md" },
-    { text: "run the tests before merging", source: "spec/demo.md" },
+    { text: "never force-push main", source: "SPEC.md", scope: "global", line: 5 },
+    { text: "keep replies in Chinese", source: "SPEC.md", scope: "global", line: 6 },
+    { text: "run the tests before merging", source: "spec/demo.md", scope: "demo", line: 3 },
   ]);
+});
+
+test("the payload lists the scopes an edit can target", () => {
+  const summary = buildSummary({ status: cli(STATUS), snapshot: cli(snapshotOf()) });
+
+  assert.deepEqual(summary.scopes, [
+    { scope: "global", source: "SPEC.md" },
+    { scope: "demo", source: "spec/demo.md" },
+  ]);
+  // Without a repository spec, global is still offered.
+  const globalOnly = buildSummary({
+    status: cli(STATUS),
+    snapshot: cli(snapshotOf({ sources: [snapshotOf().sources[0]] })),
+  });
+  assert.deepEqual(globalOnly.scopes, [{ scope: "global", source: "SPEC.md" }]);
 });
 
 test("rules are de-duplicated across files, first declaration wins", () => {

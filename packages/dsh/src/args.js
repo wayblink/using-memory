@@ -15,6 +15,8 @@ export const ACTIONS = /** @type {const} */ ([
   "write-log",
   "write-memory",
   "write-preference",
+  "update-preference",
+  "remove-preference",
   "upsert-doc",
   "maintain",
   "stats",
@@ -73,6 +75,8 @@ export const MEMORY_TAGS = /** @type {const} */ (["fact", "decision", "lesson"])
  * @property {string} [project]
  * @property {string} [topic]
  * @property {string} [scope]
+ * @property {number} [line]
+ * @property {string} [expect]
  * @property {number} [confidence]
  * @property {string} [source]
  * @property {number} [logDays]
@@ -174,6 +178,18 @@ export function buildArgs(params, defaults) {
       flag("--date", params.date);
       flag("--text", params.text);
       flag("--scope", params.scope);
+      break;
+    case "update-preference":
+      flag("--line", params.line);
+      flag("--text", params.text);
+      flag("--date", params.date);
+      flag("--scope", params.scope);
+      flag("--expect", params.expect);
+      break;
+    case "remove-preference":
+      flag("--line", params.line);
+      flag("--scope", params.scope);
+      flag("--expect", params.expect);
       break;
     case "upsert-doc":
       flag("--doc", params.doc);

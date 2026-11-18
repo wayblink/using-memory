@@ -201,7 +201,7 @@ window.__ModuleLoader__.load({
      * scrolls and every list is clipped mid-row. The header line must not shrink
      * either, or a collapsed section loses its own title.
      */
-    function section({ title, hue, count, shown, collapsed, onToggle, children }) {
+    function section({ title, hue, count, shown, collapsed, onToggle, action, children }) {
       return h(
         "section",
         {
@@ -273,16 +273,18 @@ window.__ModuleLoader__.load({
             ? h("span", { style: { fontWeight: 500, fontSize: 10, lineHeight: 1, color: T.text3 } }, `${shown} shown`)
             : null,
           h("span", { style: { flex: "1 1 auto" } }),
+          action ?? null,
           h("span", { style: { fontWeight: 600, fontSize: 10, lineHeight: 1, color: T.text3 } }, collapsed ? "▸" : "▾"),
         ),
         collapsed ? null : h("div", { style: { display: "flex", flexDirection: "column", gap: 4, padding: 8 } }, children),
       );
     }
 
-    function ruleRow(rule, index, expanded, onToggle) {
+    function ruleRow(rule, index, expanded, onToggle, onEdit, onDelete) {
       // Keyed by text, not position: filtering renumbers the list, and an open
       // rule must not turn into a different rule when the filter changes.
       const key = `rule:${rule.text}`;
+      const editable = Number.isInteger(rule.line) && rule.line > 0;
       return h(
         "div",
         {
@@ -344,6 +346,201 @@ window.__ModuleLoader__.load({
                 },
                 rule.source,
               ),
+          editable
+            ? h(
+                "span",
+                { style: { display: "inline-flex", alignItems: "center", gap: 2, flex: "0 0 auto" } },
+                iconButton("✎", "Edit rule", () => onEdit(rule)),
+                iconButton("✕", "Delete rule", () => onDelete(rule)),
+              )
+            : null,
+        ),
+      );
+    }
+
+    function iconButton(label, title, onClick) {
+      return h(
+        "button",
+        {
+          type: "button",
+          title,
+          onClick: (event) => {
+            event.stopPropagation();
+            onClick();
+          },
+          style: {
+            width: 20,
+            height: 20,
+            padding: 0,
+            border: "none",
+            background: "transparent",
+            color: T.text3,
+            fontWeight: 500,
+            fontSize: 12,
+            lineHeight: 1,
+            cursor: "pointer",
+            flex: "0 0 auto",
+          },
+        },
+        label,
+      );
+    }
+
+    function miniButton(label, title, onClick, color, disabled) {
+      return h(
+        "button",
+        {
+          type: "button",
+          title,
+          onClick: (event) => {
+            event.stopPropagation();
+            onClick();
+          },
+          disabled: disabled === true,
+          style: {
+            height: 22,
+            padding: "0 8px",
+            borderRadius: 6,
+            border: `1px solid color-mix(in srgb, ${color} 35%, transparent)`,
+            background: `color-mix(in srgb, ${color} 10%, transparent)`,
+            color,
+            fontWeight: 600,
+            fontSize: 10.5,
+            lineHeight: 1,
+            cursor: disabled === true ? "default" : "pointer",
+            opacity: disabled === true ? 0.6 : 1,
+          },
+        },
+        label,
+      );
+    }
+
+    /** Inline editor for one rule (edit) or a new one (add). */
+    function draftEditor(draft, scopes, handlers) {
+      return h(
+        "div",
+        {
+          key: `draft:${draft.mode}:${draft.scope}:${draft.line}`,
+          style: {
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+            padding: "8px 9px",
+            borderRadius: 8,
+            background: T.card,
+            border: `1px solid color-mix(in srgb, ${HUE.spec} 40%, ${T.border1})`,
+          },
+        },
+        h(
+          "div",
+          { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" } },
+          h(
+            "span",
+            {
+              style: {
+                fontWeight: 600,
+                fontSize: 10,
+                lineHeight: 1.2,
+                letterSpacing: "0.05em",
+                textTransform: "uppercase",
+                color: HUE.spec,
+              },
+            },
+            draft.mode === "edit" ? `Edit rule · line ${draft.line}` : "New rule",
+          ),
+          draft.mode === "add" && scopes.length > 1
+            ? h(
+                "select",
+                {
+                  value: draft.scope,
+                  onChange: (event) => handlers.onScope(event.target.value),
+                  "aria-label": "Rule scope",
+                  style: {
+                    height: 22,
+                    borderRadius: 6,
+                    border: `1px solid ${T.border1}`,
+                    background: T.base,
+                    color: T.text,
+                    fontWeight: 400,
+                    fontSize: 11,
+                    lineHeight: 1,
+                  },
+                },
+                ...scopes.map((item) => h("option", { key: item.scope, value: item.scope }, item.source)),
+              )
+            : null,
+        ),
+        h("textarea", {
+          value: draft.text,
+          onChange: (event) => handlers.onText(event.target.value),
+          rows: 3,
+          "aria-label": "Rule text",
+          style: {
+            width: "100%",
+            boxSizing: "border-box",
+            resize: "vertical",
+            minHeight: 54,
+            padding: "6px 8px",
+            borderRadius: 6,
+            border: `1px solid ${T.border1}`,
+            background: T.base,
+            color: T.text,
+            fontWeight: 400,
+            fontSize: 12,
+            lineHeight: 1.5,
+            fontFamily: "inherit",
+          },
+        }),
+        draft.error === ""
+          ? null
+          : h(
+              "div",
+              { style: { fontWeight: 400, fontSize: 11, lineHeight: 1.4, color: T.warn, overflowWrap: "anywhere" } },
+              draft.error,
+            ),
+        h(
+          "div",
+          { style: { display: "flex", gap: 6 } },
+          miniButton(draft.saving ? "Saving…" : "Save", "Save the rule", handlers.onSave, HUE.spec, draft.saving),
+          miniButton("Cancel", "Discard this edit", handlers.onCancel, T.text3, false),
+        ),
+      );
+    }
+
+    /** Two-step deletion: the panel never destroys a rule on one click. */
+    function deleteConfirm(pending, handlers) {
+      return h(
+        "div",
+        {
+          key: `delete:${pending.scope}:${pending.line}`,
+          style: {
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+            padding: "8px 9px",
+            borderRadius: 8,
+            background: T.card,
+            border: `1px solid color-mix(in srgb, ${HUE.warn} 40%, ${T.border1})`,
+          },
+        },
+        h(
+          "div",
+          { style: { fontWeight: 500, fontSize: 11.5, lineHeight: 1.4, color: T.text } },
+          `Delete the rule at line ${pending.line}?`,
+        ),
+        h(
+          "div",
+          { style: { fontWeight: 400, fontSize: 10.5, lineHeight: 1.4, color: T.text3, overflowWrap: "anywhere" } },
+          pending.expect,
+        ),
+        pending.error === ""
+          ? null
+          : h("div", { style: { fontWeight: 400, fontSize: 11, lineHeight: 1.4, color: T.warn } }, pending.error),
+        h(
+          "div",
+          { style: { display: "flex", gap: 6 } },
+          miniButton(pending.saving ? "Deleting…" : "Delete", "Delete this rule", handlers.onConfirm, HUE.warn, pending.saving),
+          miniButton("Cancel", "Keep this rule", handlers.onCancel, T.text3, false),
         ),
       );
     }
@@ -1093,6 +1290,45 @@ window.__ModuleLoader__.load({
       return { ok: false, error: `no candidate answered JSON; tried ${tried.join(", ")}`, tried };
     }
 
+    /** The write route is one absolute path; the server owns it, not the SPA. */
+    function writeUrl() {
+      try {
+        return new URL("/api/umem/spec", location.origin).toString();
+      } catch {
+        const candidates = routeUrls("api/umem/spec");
+        return candidates.length > 0 ? candidates[0] : "";
+      }
+    }
+
+    async function writeSpec(payload) {
+      try {
+        const response = await fetch(writeUrl(), {
+          method: "POST",
+          headers: {
+            accept: "application/json",
+            "content-type": "application/json",
+            // Custom header + JSON body: both force a CORS preflight a
+            // cross-origin page cannot satisfy against this server.
+            "x-umem-write": "1",
+          },
+          body: JSON.stringify(payload),
+        });
+        const text = await response.text();
+        let body = null;
+        try {
+          body = JSON.parse(text);
+        } catch {
+          body = null;
+        }
+        if (!response.ok) {
+          return { ok: false, error: body && body.error ? String(body.error) : `write failed (${response.status})` };
+        }
+        return { ok: true, body };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    }
+
     function useSummary() {
       const [state, setState] = useState({ status: "loading", data: null, error: null, at: null });
       const [nonce, setNonce] = useState(0);
@@ -1158,6 +1394,8 @@ window.__ModuleLoader__.load({
       const [openDocState, setOpenDoc] = useState("");
       const [docState, setDocState] = useState({ path: "", status: "idle", data: null, error: null });
       const [openRowState, setOpenRow] = useState("");
+      const [draftState, setDraft] = useState(null);
+      const [pendingDeleteState, setPendingDelete] = useState(null);
 
       // Defensive reads: a host that has not restarted yet, or a stub in a test,
       // can hand a component fewer state slots than this version expects.
@@ -1165,6 +1403,8 @@ window.__ModuleLoader__.load({
       const query = typeof queryState === "string" ? queryState : "";
       const openDoc = typeof openDocState === "string" ? openDocState : "";
       const openRow = typeof openRowState === "string" ? openRowState : "";
+      const draft = draftState !== null && typeof draftState === "object" ? draftState : null;
+      const pendingDelete = pendingDeleteState !== null && typeof pendingDeleteState === "object" ? pendingDeleteState : null;
 
       const toggle = useCallback((key) => {
         setCollapsed((current) => {
@@ -1176,6 +1416,75 @@ window.__ModuleLoader__.load({
       }, []);
       const toggleDoc = useCallback((path) => setOpenDoc((current) => (current === path ? "" : path)), []);
       const toggleRow = useCallback((key) => setOpenRow((current) => (current === key ? "" : key)), []);
+
+      // Spec editing: one draft at a time, written through /api/umem/spec and
+      // followed by a refreshed summary so the panel shows the stored text.
+      const setDraftText = useCallback(
+        (value) => setDraft((current) => (current === null ? null : { ...current, text: value })),
+        [],
+      );
+      const setDraftScope = useCallback(
+        (value) => setDraft((current) => (current === null ? null : { ...current, scope: value })),
+        [],
+      );
+      const startEdit = useCallback(
+        (rule) => {
+          setDraft({
+            mode: "edit",
+            scope: rule.scope,
+            line: rule.line,
+            text: rule.text,
+            expect: rule.text,
+            saving: false,
+            error: "",
+          });
+          setPendingDelete(null);
+        },
+        [],
+      );
+      const startAdd = useCallback(() => {
+        setDraft({ mode: "add", scope: "global", line: 0, text: "", expect: "", saving: false, error: "" });
+        setPendingDelete(null);
+      }, []);
+      const cancelDraft = useCallback(() => setDraft(null), []);
+      const saveDraft = useCallback(async () => {
+        const current = draft;
+        if (current === null || current.saving === true) return;
+        setDraft({ ...current, saving: true, error: "" });
+        const result = await writeSpec(
+          current.mode === "edit"
+            ? { action: "update", scope: current.scope, line: current.line, text: current.text, expect: current.expect }
+            : { action: "append", scope: current.scope, text: current.text },
+        );
+        if (result.ok) {
+          setDraft(null);
+          refresh();
+          return;
+        }
+        setDraft({ ...current, saving: false, error: result.error });
+      }, [draft, refresh]);
+      const askDelete = useCallback((rule) => {
+        setPendingDelete({ scope: rule.scope, line: rule.line, expect: rule.text, saving: false, error: "" });
+        setDraft(null);
+      }, []);
+      const cancelDelete = useCallback(() => setPendingDelete(null), []);
+      const confirmDelete = useCallback(async () => {
+        const current = pendingDelete;
+        if (current === null || current.saving === true) return;
+        setPendingDelete({ ...current, saving: true, error: "" });
+        const result = await writeSpec({
+          action: "remove",
+          scope: current.scope,
+          line: current.line,
+          expect: current.expect,
+        });
+        if (result.ok) {
+          setPendingDelete(null);
+          refresh();
+          return;
+        }
+        setPendingDelete({ ...current, saving: false, error: result.error });
+      }, [pendingDelete, refresh]);
 
       // One open document at a time; its body is fetched on first open and the
       // panel keeps the answer for the rest of this mount.
@@ -1200,8 +1509,13 @@ window.__ModuleLoader__.load({
       // while a restarted app is serving the structured one.
       const rules = (Array.isArray(data?.rules) ? data.rules : []).map((rule) =>
         typeof rule === "string"
-          ? { text: rule, source: "" }
-          : { text: String(rule?.text ?? ""), source: String(rule?.source ?? "") },
+          ? { text: rule, source: "", scope: "global", line: 0 }
+          : {
+              text: String(rule?.text ?? ""),
+              source: String(rule?.source ?? ""),
+              scope: String(rule?.scope ?? "global"),
+              line: Number.isInteger(rule?.line) ? rule.line : 0,
+            },
       );
       const docs = (Array.isArray(data?.docs) ? data.docs : []).map((doc) => ({
         path: String(doc?.path ?? ""),
@@ -1235,6 +1549,71 @@ window.__ModuleLoader__.load({
         needle === ""
           ? memory
           : memory.filter((entry) => matches(entry.text, entry.tag, entry.date, ...(entry.projects ?? [])));
+
+      const scopes =
+        Array.isArray(data?.scopes) && data.scopes.length > 0
+          ? data.scopes
+          : [{ scope: "global", source: "SPEC.md" }];
+      const draftHandlers = {
+        onText: setDraftText,
+        onScope: setDraftScope,
+        onSave: saveDraft,
+        onCancel: cancelDraft,
+      };
+      const rulesChildren = [];
+      if (draft !== null && draft.mode === "add") {
+        rulesChildren.push(draftEditor(draft, scopes, draftHandlers));
+      }
+      for (const [index, rule] of visibleRules.entries()) {
+        const editing =
+          draft !== null && draft.mode === "edit" && draft.scope === rule.scope && draft.line === rule.line;
+        const deleting =
+          pendingDelete !== null && pendingDelete.scope === rule.scope && pendingDelete.line === rule.line;
+        if (editing) {
+          rulesChildren.push(draftEditor(draft, scopes, draftHandlers));
+          continue;
+        }
+        if (deleting) {
+          rulesChildren.push(
+            deleteConfirm(pendingDelete, { onConfirm: confirmDelete, onCancel: cancelDelete }),
+          );
+          continue;
+        }
+        rulesChildren.push(
+          ruleRow(rule, index, openRow === `rule:${rule.text}`, toggleRow, startEdit, askDelete),
+        );
+      }
+      if (rulesChildren.length === 0) {
+        rulesChildren.push(emptyLine(needle === "" ? "No rules for this workspace." : "No rules match the filter."));
+      }
+      rulesChildren.push(truncatedNote(data, "rules", "rules"));
+
+      const addRuleButton = h(
+        "button",
+        {
+          type: "button",
+          title: "Add a rule",
+          onClick: (event) => {
+            event.stopPropagation();
+            startAdd();
+          },
+          style: {
+            height: 20,
+            padding: "0 7px",
+            marginRight: 2,
+            borderRadius: 6,
+            border: `1px solid color-mix(in srgb, ${HUE.spec} 35%, transparent)`,
+            background: `color-mix(in srgb, ${HUE.spec} 10%, transparent)`,
+            color: HUE.spec,
+            fontWeight: 600,
+            fontSize: 9.5,
+            lineHeight: 1,
+            cursor: "pointer",
+            flex: "0 0 auto",
+          },
+        },
+        "＋ Add",
+      );
 
       const counts = [
         ["rules", totalOf(data, "rules"), HUE.spec],
@@ -1375,10 +1754,8 @@ window.__ModuleLoader__.load({
                 shown: needle === "" ? undefined : visibleRules.length,
                 collapsed: collapsed.has("spec"),
                 onToggle: () => toggle("spec"),
-                children:
-                  visibleRules.length === 0
-                    ? [emptyLine(needle === "" ? "No rules for this workspace." : "No rules match the filter.")]
-                    : [...visibleRules.map((rule, index) => ruleRow(rule, index, openRow === `rule:${index}`, toggleRow)), truncatedNote(data, "rules", "rules")],
+                action: addRuleButton,
+                children: rulesChildren,
               }),
               section({
                 title: "Docs",

@@ -31,6 +31,11 @@ The bundle also ships a browser half (`client.js`, declared through `dsh.client`
   for the knowledge that outlives a session, not for the session's own trail.
   Rows expand in place: a rule shows its full text and the file that declares
   it, a MEMORY entry shows its whole body, and a document row opens a preview.
+  The Spec section edits in place too: a pencil rewrites the rule, a cross asks
+  before deleting it, and "＋ Add" opens a new-rule box with a scope picker when
+  both `SPEC.md` and a `spec/<repo>.md` are loaded. Each write carries the rule
+  text the panel last saw, so a stale line is refused instead of editing the
+  wrong rule.
   Every document row names its format (`MD`, `HTML`, `TXT`) beside the document
   type; the preview matches it — Markdown is rendered (headings, tables, fenced
   code, lists, quotes and inline emphasis, as React elements rather than injected
@@ -42,7 +47,7 @@ The bundle also ships a browser half (`client.js`, declared through `dsh.client`
   nowhere and clipped every list mid-row.
 - **Composer chip** — `memory N entries`, opening the panel.
 
-The panel and chip read three Host routes. `GET /api/umem/summary` runs `status`
+The panel and chip read three Host routes and write through a fourth. `GET /api/umem/summary` runs `status`
 and `load` and reduces them to exact per-section totals plus bounded previews
 (200 rows per section, five warnings, cached for ten seconds and shared between
 concurrent clients). `GET /api/umem/doc?path=<name>` runs `load --doc <name>` and
@@ -51,6 +56,14 @@ characters, one-minute cache). `GET /api/umem/doc/raw?path=<name>` streams the
 stored file itself for the HTML preview; it carries `text/html` with a
 `Content-Security-Policy: sandbox` header and `nosniff`, so scripts and forms
 stay disabled even if the URL is opened outside the panel.
+
+`POST /api/umem/spec` edits one rule: `{ action: "append" | "update" | "remove",
+scope, line?, text?, expect? }` runs `write-preference`, `update-preference` or
+`remove-preference`. Because a write endpoint lives on the same loopback server
+the page is served from, it requires a JSON content type and an `x-umem-write: 1`
+header — both force a CORS preflight this server never answers — and refuses a
+cross-origin `Origin`. A successful write invalidates the summary cache so the
+panel reads the stored file on its next refresh.
 The chip and the section badges show the totals, so a store with 94 memory
 entries reads `94` — never the preview length — and a section that had to stop
 says `Showing 190 of 260 …`. A CLI call that fails becomes a `Problems` section

@@ -53,6 +53,9 @@ const DOC_TIMEOUT_MS = 15_000;
 const DOC_TEXT_LIMIT = 200_000;
 const DOC_CACHE_TTL_MS = 60_000;
 
+/** A spec scope names a repo spec file: spec/<scope>.md. */
+const SPEC_SCOPE_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
 /** Document formats the panel can preview, keyed by file extension. */
 const DOC_FORMATS = new Map([
   ["md", "markdown"],
@@ -119,6 +122,9 @@ const HELP = [
   "/umem                      status (lifetime dashboard)",
   "/umem load [--log-days N]  read the snapshot",
   "/umem search <query>       full-text search over logs, docs, MEMORY",
+  "/umem write-preference --scope S --text ...  append a rule",
+  "/umem update-preference --line N --text ...  edit one rule",
+  "/umem remove-preference --line N             delete one rule",
   "/umem write-log --tag T --text ...",
   "/umem stats | status | maintain [--distill]",
   "/umem setup                prints how to run the interactive setup",
@@ -207,7 +213,7 @@ export function apply(ctx, rowConfig = {}) {
         enum: [...ACTIONS],
         required: true,
         description:
-          "load reads the snapshot; search queries logs/docs/MEMORY; write-log, write-memory, write-preference and upsert-doc record; maintain/stats/status inspect.",
+          "load reads the snapshot; search queries logs/docs/MEMORY; write-log, write-memory, write-preference (append a rule), update-preference and remove-preference (edit one rule by line) and upsert-doc record; maintain/stats/status inspect.",
       },
       query: { type: "string", description: "search: the query string" },
       text: {
@@ -236,7 +242,17 @@ export function apply(ctx, rowConfig = {}) {
       scope: {
         type: "string",
         description:
-          "write-preference only: 'global' (default) writes SPEC.md and applies to every project; a repo name writes spec/<repo>.md and applies only inside that repository; 'auto' derives the current git repo.",
+          "write/update/remove-preference: 'global' (default) writes SPEC.md and applies to every project; a repo name writes spec/<repo>.md and applies only inside that repository; 'auto' derives the current git repo.",
+      },
+      line: {
+        type: "integer",
+        description:
+          "update-preference/remove-preference: 1-based line number of the rule bullet. `load --json`'s preference sources carry the file lines; the panel passes the line it rendered.",
+      },
+      expect: {
+        type: "string",
+        description:
+          "update-preference/remove-preference: the rule text last seen. The write is refused when that line no longer holds it, so a stale reference cannot edit the wrong rule.",
       },
       topic: { type: "string", description: "Topic axis slug, e.g. hooks" },
       confidence: { type: "integer", description: "Optional 1-10 confidence" },
@@ -498,6 +514,27 @@ export function apply(ctx, rowConfig = {}) {
       return inflight;
     };
 
+    const SPEC_WRITE_TIMEOUT_MS = 30_000;
+
+    /** Read a request body, bounded: an edit is a few KB, not a file upload. */
+    const readRequestBody = (request) =>
+      new Promise((resolve, reject) => {
+        /** @type {Buffer[]} */
+        const chunks = [];
+        let length = 0;
+        request.on("data", (chunk) => {
+          length += chunk.length;
+          if (length > 64 * 1024) {
+            reject(new Error("request body too large"));
+            request.destroy();
+            return;
+          }
+          chunks.push(chunk);
+        });
+        request.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+        request.on("error", reject);
+      });
+
     /**
      * One document: its metadata plus the absolute file the CLI resolved. The
      * file stays here (the JSON payload gets `path`, not the filesystem path) and
@@ -611,6 +648,133 @@ export function apply(ctx, rowConfig = {}) {
             // A name that matches nothing in the index is the caller's mistake,
             // not a broken store.
             return failure(message, message.startsWith("no document named") ? 404 : 500);
+          }
+        },
+      }),
+    );
+
+    /**
+     * Edit one rule (or append one) from the panel. A browser can only reach
+     * this with a JSON content type and a custom header, both of which force a
+     * CORS preflight this server never answers; the Origin check covers
+     * same-origin hosts.
+     */
+    ctx.effect(() =>
+      webServer.register({
+        kind: "exact",
+        path: "/api/umem/spec",
+        handler: async (request, response) => {
+          /** @param {number} status @param {unknown} value */
+          const send = (status, value) => {
+            response.writeHead(status, {
+              "content-type": "application/json; charset=utf-8",
+              "cache-control": "no-store",
+            });
+            response.end(JSON.stringify(value));
+          };
+          try {
+            if (request.method !== "POST") {
+              response.writeHead(405, { allow: "POST" });
+              response.end();
+              return;
+            }
+            const origin = typeof request.headers.origin === "string" ? request.headers.origin : "";
+            if (origin !== "") {
+              let host = "";
+              try {
+                host = new URL(origin).host;
+              } catch {
+                host = "";
+              }
+              if (host !== request.headers.host) {
+                send(403, { error: "cross-origin write refused" });
+                return;
+              }
+            }
+            const type = String(request.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+            if (type !== "application/json") {
+              send(415, { error: "expected application/json" });
+              return;
+            }
+            if (request.headers["x-umem-write"] !== "1") {
+              send(403, { error: "missing x-umem-write header" });
+              return;
+            }
+
+            const body = await readRequestBody(request);
+            /** @type {any} */
+            let payload = null;
+            try {
+              payload = JSON.parse(body);
+            } catch {
+              payload = null;
+            }
+            if (typeof payload !== "object" || payload === null) {
+              send(400, { error: "expected a JSON object" });
+              return;
+            }
+            const action = typeof payload.action === "string" ? payload.action : "";
+            const scope = typeof payload.scope === "string" && payload.scope !== "" ? payload.scope : "global";
+            if (scope !== "global" && !SPEC_SCOPE_RE.test(scope)) {
+              send(400, { error: `invalid scope: ${scope}` });
+              return;
+            }
+            const text = typeof payload.text === "string" ? payload.text : "";
+            const expect = typeof payload.expect === "string" ? payload.expect : "";
+            const date = typeof payload.date === "string" && payload.date !== "" ? payload.date : "";
+            const line = Number(payload.line);
+
+            /** @type {string[] | null} */
+            let argv = null;
+            if (action === "append") {
+              if (text.trim() === "") {
+                send(400, { error: "text must not be empty" });
+                return;
+              }
+              argv = ["write-preference", "--config", configPath, "--scope", scope, "--text", text];
+              if (date !== "") argv.push("--date", date);
+            } else if (action === "update") {
+              if (!Number.isInteger(line) || line < 1) {
+                send(400, { error: "line must be a positive integer" });
+                return;
+              }
+              if (text.trim() === "") {
+                send(400, { error: "text must not be empty" });
+                return;
+              }
+              argv = ["update-preference", "--config", configPath, "--scope", scope, "--line", String(line), "--text", text];
+              if (expect !== "") argv.push("--expect", expect);
+              if (date !== "") argv.push("--date", date);
+            } else if (action === "remove") {
+              if (!Number.isInteger(line) || line < 1) {
+                send(400, { error: "line must be a positive integer" });
+                return;
+              }
+              argv = ["remove-preference", "--config", configPath, "--scope", scope, "--line", String(line)];
+              if (expect !== "") argv.push("--expect", expect);
+            } else {
+              send(400, { error: `unknown action: ${action}` });
+              return;
+            }
+
+            const { code, output, stdout } = await run(argv, undefined, SPEC_WRITE_TIMEOUT_MS);
+            if (code !== 0) {
+              send(400, { error: output.slice(0, 400) });
+              return;
+            }
+            // The next panel read must see the edit, not the ten-second cache.
+            cache.at = 0;
+            cache.value = null;
+            /** @type {unknown} */
+            let result = null;
+            try {
+              result = JSON.parse(stdout);
+            } catch {
+              result = null;
+            }
+            send(200, result === null || typeof result !== "object" ? { changed: true } : result);
+          } catch (error) {
+            send(500, { error: error instanceof Error ? error.message : String(error) });
           }
         },
       }),

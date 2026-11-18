@@ -402,6 +402,55 @@ defaults:
             self.assertEqual(result["doc_hits"][0]["metadata"]["title"], "Workflow")
             self.assertIn("# workflow primary", result["doc_hits"][0]["content"])
 
+    def test_update_and_remove_preference_rule_by_line(self):
+        """Rules are edited by their 1-based line, guarded by the text last seen."""
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            primary = self.make_repo(base, "primary", machine_id="primary")
+            config = base / "config.yaml"
+            self.write_config(config, primary)
+            spec = self.namespace_root(primary) / "SPEC.md"
+            spec.write_text(
+                "# Spec\n\nRules.\n\n- [2026-05-01] first rule\n\n- [2026-05-02] second rule\n",
+                encoding="utf-8",
+            )
+
+            updated = self.run_tool(
+                "update-preference", "--config", str(config), "--scope", "global",
+                "--line", "5", "--text", "first rule edited", "--expect", "first rule", "--json",
+            )
+            self.assertEqual(updated["scope"], "global")
+            self.assertIn("- [2026-05-01] first rule edited", spec.read_text(encoding="utf-8"))
+
+            # The date is preserved unless --date is given.
+            self.run_tool(
+                "update-preference", "--config", str(config), "--line", "5",
+                "--text", "first rule re-edited", "--date", "2026-06-01", "--expect", "first rule edited", "--json",
+            )
+            self.assertIn("- [2026-06-01] first rule re-edited", spec.read_text(encoding="utf-8"))
+
+            # A stale line reference is refused instead of editing the wrong rule.
+            stale = self.run_tool(
+                "update-preference", "--config", str(config), "--line", "5",
+                "--text", "wrong", "--expect", "first rule", expect_ok=False,
+            )
+            self.assertEqual(stale.returncode, 2)
+            self.assertIn("no longer holds", stale.stderr)
+
+            removed = self.run_tool(
+                "remove-preference", "--config", str(config), "--line", "7",
+                "--expect", "second rule", "--json",
+            )
+            self.assertEqual(removed["removed"], "second rule")
+            self.assertNotIn("second rule", spec.read_text(encoding="utf-8"))
+
+            # Non-rule lines and out-of-range lines are refused.
+            for line_no in ("1", "99"):
+                refused = self.run_tool(
+                    "remove-preference", "--config", str(config), "--line", line_no, expect_ok=False,
+                )
+                self.assertEqual(refused.returncode, 2)
+
     def test_load_doc_selector_selects_one_document(self):
         """`--doc <name>` must not match the whole catalogue.
 

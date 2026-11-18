@@ -15,7 +15,7 @@
  * Pure: parsing and shaping only, so the reduction is testable without a host.
  */
 
-import { dedupeLines, memoryEntries, ruleLines } from "./snapshot.js";
+import { cleanRuleLine, memoryEntries } from "./snapshot.js";
 
 /** Rows rendered per section; totals are never bounded by this. */
 export const PREVIEW_LIMIT = 200;
@@ -88,43 +88,107 @@ function sourceLabel(source) {
 }
 
 /**
- * The rules in effect, each paired with the file that declares it.
+ * Parse one spec file into rules with their 1-based line numbers.
  *
- * `preferences` is the legacy shape (bare contents); `sources` carries the
- * paths, so a payload with sources wins and the legacy shape is only a
- * fallback for a host mid-upgrade.
+ * Mirrors `ruleLines` (heading and preamble skipped, continuation lines joined
+ * onto the rule above) but keeps the line of the bullet: that line is what a
+ * line-level edit addresses. One bullet is one rule; a continuation line stays
+ * part of it.
  *
- * @param {Record<string, any> | null} data
- * @returns {{ text: string, source: string }[]}
+ * @param {string} content
+ * @returns {{ text: string, line: number }[]}
  */
-function rulesOf(data) {
+function specRules(content) {
+  /** @type {{ text: string, line: number }[]} */
+  const rows = [];
+  let started = false;
+  content.split("\n").forEach((raw, index) => {
+    const stripped = raw.trim();
+    if (stripped === "") return;
+    const isBullet = /^([-*+]|\d+\.)\s/.test(stripped);
+    if (!isBullet) {
+      if (!started) return;
+      if (stripped.startsWith("#")) return;
+      const text = cleanRuleLine(stripped);
+      if (text !== "" && rows.length > 0) {
+        const last = rows[rows.length - 1];
+        last.text = `${last.text} ${text}`;
+      }
+      return;
+    }
+    started = true;
+    const text = cleanRuleLine(stripped);
+    if (text !== "") rows.push({ text, line: index + 1 });
+  });
+  return rows;
+}
+
+/** The spec files behind this snapshot: `global` plus any repository specs. */
+function specFilesOf(data) {
   const sources = Array.isArray(data?.sources) ? data.sources : [];
-  /** @type {{ label: string, content: string }[]} */
+  /** @type {{ scope: string, label: string, content: string }[]} */
   const files = [];
   for (const source of sources) {
     if (typeof source !== "object" || source === null) continue;
     const type = typeof source.type === "string" ? source.type : "";
     if (type !== "preferences" && !type.startsWith("spec:")) continue;
     if (typeof source.content !== "string" || source.content === "") continue;
-    files.push({ label: sourceLabel(source), content: source.content });
+    files.push({
+      scope: type === "preferences" ? "global" : type.slice(5),
+      label: sourceLabel(source),
+      content: source.content,
+    });
   }
   if (files.length === 0) {
     for (const content of Array.isArray(data?.preferences) ? data.preferences : []) {
-      if (typeof content === "string" && content !== "") files.push({ label: "", content });
+      if (typeof content === "string" && content !== "") {
+        files.push({ scope: "global", label: "", content });
+      }
     }
   }
+  return files;
+}
 
-  /** @type {{ text: string, source: string }[]} */
+/**
+ * The rules in effect, each with the file that declares it and the line it
+ * sits on. The line and scope are what edit and delete act on.
+ *
+ * @param {Record<string, any> | null} data
+ * @returns {{ text: string, source: string, scope: string, line: number }[]}
+ */
+function rulesOf(data) {
+  /** @type {{ text: string, source: string, scope: string, line: number }[]} */
   const rows = [];
   const seen = new Set();
-  for (const file of files) {
-    for (const text of dedupeLines(ruleLines(file.content))) {
-      const key = text.toLowerCase();
+  for (const file of specFilesOf(data)) {
+    for (const rule of specRules(file.content)) {
+      const key = rule.text.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
-      rows.push({ text, source: file.label });
+      rows.push({ text: rule.text, source: file.label, scope: file.scope, line: rule.line });
     }
   }
+  return rows;
+}
+
+/**
+ * The scopes an edit can target, in load order. A scope without a rule still
+ * exists if its file exists, which is what the panel's "add rule" selector
+ * needs.
+ *
+ * @param {Record<string, any> | null} data
+ * @returns {{ scope: string, source: string }[]}
+ */
+function scopesOf(data) {
+  /** @type {{ scope: string, source: string }[]} */
+  const rows = [];
+  const seen = new Set();
+  for (const file of specFilesOf(data)) {
+    if (seen.has(file.scope)) continue;
+    seen.add(file.scope);
+    rows.push({ scope: file.scope, source: file.label });
+  }
+  if (rows.length === 0) rows.push({ scope: "global", source: "SPEC.md" });
   return rows;
 }
 
@@ -197,6 +261,7 @@ export function buildSummary({ status, snapshot, at = new Date().toISOString(), 
       warnings: warnings.length,
     },
     rules: bound(rules),
+    scopes: scopesOf(data),
     docs: bound(docs),
     memory: bound(memory),
     warnings: warnings.slice(0, WARNING_LIMIT),

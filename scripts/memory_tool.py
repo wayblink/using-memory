@@ -412,6 +412,119 @@ def append_memory_entry(
     return append_markdown_entry(mem_path, entry)
 
 
+SPEC_SCOPE_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+# One rule is one bullet. The date is the rule's effective date; the text is
+# everything after it. Continuation lines (Why:/How to apply:) are not part of
+# this regex on purpose: line-level editing only rewrites the bullet, and the
+# web editor owns whole-file rewrites that restructure a rule.
+PREF_LINE_RE = re.compile(r"^- \[(?P<date>\d{4}-\d{2}-\d{2})\]\s+(?P<text>.+)$")
+
+
+def resolve_write_scope(args: argparse.Namespace) -> str:
+    """The write scope: --scope, with 'auto' following the current repo."""
+    scope = getattr(args, "scope", None) or "global"
+    if scope == "auto":
+        cwd_arg = getattr(args, "cwd", None)
+        scope = _normalize_axis_value(derive_repo_name(Path(cwd_arg).expanduser() if cwd_arg else None)) or "global"
+    return scope
+
+
+def spec_path_for_scope(root: Path, scope: str) -> Path:
+    """SPEC.md for 'global', spec/<repo>.md for a repository scope."""
+    if scope == "global":
+        return root / "SPEC.md"
+    if not SPEC_SCOPE_RE.fullmatch(scope):
+        _cli_error(
+            f"invalid --scope '{scope}'",
+            hint="use 'global', 'auto', or a repo name matching [a-z0-9][a-z0-9._-]{0,63} (e.g. 'dozo')",
+        )
+    return root / "spec" / f"{scope}.md"
+
+
+def _read_spec_lines(path: Path, scope: str) -> tuple[list[str], bool]:
+    """The file's lines (without a trailing empty split) and its newline habit."""
+    if not path.is_file():
+        _cli_error(f"no spec file for scope '{scope}': {path}")
+    text = path.read_text(encoding="utf-8")
+    trailing = text.endswith("\n")
+    lines = text.split("\n")
+    if trailing and lines:
+        lines.pop()
+    return lines, trailing
+
+
+def _write_spec_lines(path: Path, lines: list[str], trailing: bool) -> None:
+    payload = "\n".join(lines) + ("\n" if trailing else "")
+    atomic_write_text(path, payload)
+
+
+def _spec_line_at(lines: list[str], line_no: int, expect: str | None) -> tuple[str, str]:
+    """Validate a rule's 1-based line and return (date, text).
+
+    `--expect` is the rule text the caller last saw. It is what keeps a stale
+    panel from editing whatever moved into that line after a reload.
+    """
+    if line_no < 1 or line_no > len(lines):
+        _cli_error(f"line {line_no} is out of range (1..{len(lines)})")
+    match = PREF_LINE_RE.match(lines[line_no - 1])
+    if match is None:
+        _cli_error(f"line {line_no} is not a spec rule bullet", hint="reload the spec and retry")
+    date_str = match.group("date")
+    text = match.group("text").strip()
+    if expect is not None and " ".join(expect.split()) != " ".join(text.split()):
+        _cli_error(
+            f"line {line_no} no longer holds that rule",
+            hint="the spec changed since it was loaded; reload and retry",
+        )
+    return date_str, text
+
+
+def update_preference_entry(
+    root: Path,
+    *,
+    scope: str,
+    line_no: int,
+    text: str,
+    when: str | None = None,
+    expect: str | None = None,
+) -> Path:
+    """Replace one rule's text (and optionally its date) in place."""
+    body = text.strip()
+    if not body:
+        _cli_error("--text must not be empty")
+    path = spec_path_for_scope(root, scope)
+    with exclusive_file_lock(lock_path_for(path)):
+        lines, trailing = _read_spec_lines(path, scope)
+        date_str, _old = _spec_line_at(lines, line_no, expect)
+        if when is not None:
+            parse_iso_date(when, "--date")
+            date_str = when
+        lines[line_no - 1] = f"- [{date_str}] {body}"
+        _write_spec_lines(path, lines, trailing)
+    return path
+
+
+def remove_preference_entry(
+    root: Path,
+    *,
+    scope: str,
+    line_no: int,
+    expect: str | None = None,
+) -> tuple[Path, str]:
+    """Delete one rule's bullet line."""
+    path = spec_path_for_scope(root, scope)
+    with exclusive_file_lock(lock_path_for(path)):
+        lines, trailing = _read_spec_lines(path, scope)
+        _date, text = _spec_line_at(lines, line_no, expect)
+        del lines[line_no - 1]
+        # One blank line between rules: collapsing a gap the deletion left
+        # keeps repeated edits from turning the file into a ladder of blanks.
+        if 0 < line_no - 1 < len(lines) and lines[line_no - 2].strip() == "" and lines[line_no - 1].strip() == "":
+            del lines[line_no - 1]
+        _write_spec_lines(path, lines, trailing)
+    return path, text
+
+
 def append_preference_entry(root: Path, when: date, text: str, scope: str = "global") -> Path:
     """Append one rule to SPEC.md (scope=global) or spec/<repo>.md.
 
@@ -419,21 +532,14 @@ def append_preference_entry(root: Path, when: date, text: str, scope: str = "glo
     the global file makes every other project pay for it on every turn, which is
     what made the old single PREFERENCES.md balloon to 21 mixed entries.
     """
+    pref_path = spec_path_for_scope(root, scope)
     if scope == "global":
-        pref_path = root / "SPEC.md"
         header = (
             "# Spec\n\n"
             "Rules and constraints that apply to every project in this namespace.\n"
             "Project-specific specs live in `spec/<repo>.md`.\n\n"
         )
     else:
-        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", scope):
-            sys.stderr.write(
-                f"invalid --scope '{scope}': use 'global', 'auto', or a repo name "
-                "matching [a-z0-9][a-z0-9._-]{0,63} (lowercase; e.g. 'dozo', 'civil-forest')\n"
-            )
-            sys.exit(2)
-        pref_path = root / "spec" / f"{scope}.md"
         header = (
             f"# Spec — {scope}\n\n"
             f"Constraints for the `{scope}` repository. "
@@ -1406,12 +1512,7 @@ def do_write_memory(args: argparse.Namespace) -> dict:
 def do_write_preference(args: argparse.Namespace) -> dict:
     primary_root, primary_namespace = load_primary_for_write(args)
     when = parse_iso_date(args.date, "--date") if args.date else date.today()
-    scope = getattr(args, "scope", None) or "global"
-    if scope == "auto":
-        # Opt-in convenience: derive the current repo instead of demanding the
-        # caller pass --scope on every write.
-        cwd_arg = getattr(args, "cwd", None)
-        scope = _normalize_axis_value(derive_repo_name(Path(cwd_arg).expanduser() if cwd_arg else None)) or "global"
+    scope = resolve_write_scope(args)
     target = append_preference_entry(
         namespace_root(primary_root, primary_namespace), when, args.text, scope=scope
     )
@@ -1420,6 +1521,60 @@ def do_write_preference(args: argparse.Namespace) -> dict:
         "path": str(target),
         "scope": scope,
         "sha256": sha256_file(target),
+    }
+
+
+def _refuse_spec_edit_on_remote(args: argparse.Namespace) -> None:
+    """Rule editing is local until the remote API carries update/remove."""
+    config = load_config(
+        Path(args.config) if getattr(args, "config", None) else None,
+        os.environ.get("USING_MEMORY_CONFIG"),
+    )
+    if remote_api_from_config(config):
+        _cli_error(
+            "editing a rule is local-only while remote.endpoint is configured",
+            hint="run it on the primary machine, or edit through the web UI there",
+        )
+
+
+def do_update_preference(args: argparse.Namespace) -> dict:
+    _refuse_spec_edit_on_remote(args)
+    primary_root, primary_namespace = load_primary_for_write(args)
+    scope = resolve_write_scope(args)
+    path = update_preference_entry(
+        namespace_root(primary_root, primary_namespace),
+        scope=scope,
+        line_no=args.line,
+        text=args.text,
+        when=args.date,
+        expect=getattr(args, "expect", None),
+    )
+    return {
+        "changed": True,
+        "path": str(path),
+        "scope": scope,
+        "line": args.line,
+        "sha256": sha256_file(path),
+    }
+
+
+def do_remove_preference(args: argparse.Namespace) -> dict:
+    _refuse_spec_edit_on_remote(args)
+    primary_root, primary_namespace = load_primary_for_write(args)
+    scope = resolve_write_scope(args)
+    path, removed = remove_preference_entry(
+        namespace_root(primary_root, primary_namespace),
+        scope=scope,
+        line_no=args.line,
+        expect=getattr(args, "expect", None),
+    )
+    return {
+        "changed": True,
+        "path": str(path),
+        "scope": scope,
+        "line": args.line,
+        "removed": removed,
+        "sha256": sha256_file(path),
     }
 
 
@@ -2898,6 +3053,36 @@ def cmd_write_preference(sub: argparse._SubParsersAction) -> None:
                    help="Override cwd used when --scope is omitted and should follow the current repo.")
 
 
+def cmd_update_preference(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser(
+        "update-preference",
+        help="Replace one rule's text in SPEC.md (scope=global) or spec/<repo>.md (scope=<repo>)",
+    )
+    p.add_argument("--config", type=str, required=True)
+    p.add_argument("--scope", type=str, default="global", help="'global' (SPEC.md) or a repo name (spec/<repo>.md)")
+    p.add_argument("--line", type=int, required=True, help="1-based line number of the rule bullet")
+    p.add_argument("--text", type=str, required=True, help="New rule text")
+    p.add_argument("--date", type=str, default=None, help="YYYY-MM-DD; defaults to keeping the rule's existing date")
+    p.add_argument("--expect", type=str, default=None,
+                   help="The rule text last seen; refuses the edit when that line holds something else")
+    p.add_argument("--cwd", type=str, default=None)
+    p.add_argument("--json", action="store_true")
+
+
+def cmd_remove_preference(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser(
+        "remove-preference",
+        help="Delete one rule from SPEC.md (scope=global) or spec/<repo>.md (scope=<repo>)",
+    )
+    p.add_argument("--config", type=str, required=True)
+    p.add_argument("--scope", type=str, default="global", help="'global' (SPEC.md) or a repo name (spec/<repo>.md)")
+    p.add_argument("--line", type=int, required=True, help="1-based line number of the rule bullet")
+    p.add_argument("--expect", type=str, default=None,
+                   help="The rule text last seen; refuses the edit when that line holds something else")
+    p.add_argument("--cwd", type=str, default=None)
+    p.add_argument("--json", action="store_true")
+
+
 def cmd_upsert_doc(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("upsert-doc", help="Write one configured namespace docs/* file and update <namespace>/docs/index.json")
     p.add_argument("--config", type=str, default=None,
@@ -3013,6 +3198,8 @@ def main(argv=None) -> None:
     cmd_write_log(sub)
     cmd_write_memory(sub)
     cmd_write_preference(sub)
+    cmd_update_preference(sub)
+    cmd_remove_preference(sub)
     cmd_upsert_doc(sub)
     cmd_remove_doc(sub)
     cmd_status(sub)
@@ -3042,6 +3229,10 @@ def main(argv=None) -> None:
         result = do_write_memory(args)
     elif args.cmd == "write-preference":
         result = do_write_preference(args)
+    elif args.cmd == "update-preference":
+        result = do_update_preference(args)
+    elif args.cmd == "remove-preference":
+        result = do_remove_preference(args)
     elif args.cmd == "upsert-doc":
         result = do_upsert_doc(args)
     elif args.cmd == "remove-doc":

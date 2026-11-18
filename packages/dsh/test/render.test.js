@@ -40,6 +40,8 @@ function mount(summary, options = {}) {
     options.openDoc ?? "",
     options.docState ?? { path: "", status: "idle", data: null, error: null },
     options.openRow ?? "",
+    options.draft ?? null,
+    options.pendingDelete ?? null,
   ];
   let hookIndex = 0;
   const React = {
@@ -86,7 +88,8 @@ const SUMMARY = {
     ratios: { stop_block_ratio: 0.169 },
   },
   totals: { rules: 3, docs: 12, memory: 25, warnings: 0 },
-  rules: [{ text: "Never force-push main.", source: "SPEC.md" }],
+  scopes: [{ scope: "global", source: "SPEC.md" }],
+  rules: [{ text: "Never force-push main.", source: "SPEC.md", scope: "global", line: 5 }],
   docs: [
     {
       path: "workflow.md",
@@ -292,6 +295,61 @@ test("the filter narrows all three sections and reports the remainder", () => {
   assert.ok(!text.includes("Never force-push main."), "non-matching rules must be filtered out");
   assert.ok(!text.includes("Workflow"), "non-matching documents must be filtered out");
   assert.ok(text.includes("1 shown"), "a narrowed section must say how many rows remain");
+});
+
+test("a rule row offers edit and delete", () => {
+  const registered = mount(SUMMARY);
+  const panel = registered.get("sidebar.right.pane.tab:@wayblink/using-memory-dsh/panel");
+  const tree = panel({});
+
+  assert.ok(find(tree, (el) => el.props && el.props.title === "Edit rule") !== null, "missing edit control");
+  assert.ok(find(tree, (el) => el.props && el.props.title === "Delete rule") !== null, "missing delete control");
+});
+
+test("the spec section offers adding a rule", () => {
+  const registered = mount(SUMMARY);
+  const panel = registered.get("sidebar.right.pane.tab:@wayblink/using-memory-dsh/panel");
+  const tree = panel({});
+
+  assert.ok(find(tree, (el) => el.props && el.props.title === "Add a rule") !== null, "missing add control");
+});
+
+test("the rule editor renders the rule text and its controls", () => {
+  const registered = mount(SUMMARY, {
+    draft: {
+      mode: "edit",
+      scope: "global",
+      line: 5,
+      text: "Never force-push main.",
+      expect: "Never force-push main.",
+      saving: false,
+      error: "",
+    },
+  });
+  const panel = registered.get("sidebar.right.pane.tab:@wayblink/using-memory-dsh/panel");
+  const text = JSON.stringify(panel({}));
+
+  assert.ok(text.includes("Edit rule · line 5"));
+  assert.ok(text.includes('"textarea"'), "the editor must render a textarea");
+  assert.ok(text.includes("Save"));
+  assert.ok(text.includes("Cancel"));
+});
+
+test("deleting a rule asks for confirmation first", () => {
+  const registered = mount(SUMMARY, {
+    pendingDelete: {
+      scope: "global",
+      line: 5,
+      expect: "Never force-push main.",
+      saving: false,
+      error: "",
+    },
+  });
+  const panel = registered.get("sidebar.right.pane.tab:@wayblink/using-memory-dsh/panel");
+  const text = JSON.stringify(panel({}));
+
+  assert.ok(text.includes("Delete the rule at line 5?"));
+  assert.ok(text.includes("Cancel"));
 });
 
 test("the composer chip shows the exact count", () => {

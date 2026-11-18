@@ -23,7 +23,7 @@ The bundle is a normal DSH bundle: `package.json` declares
 
 ## Surfaces
 
-- `umem` tool — all nine CLI actions, typed parameters, one flag per `files` entry.
+- `umem` tool — all eleven CLI actions, typed parameters, one flag per `files` entry; the rule verbs append, rewrite one rule by line, and delete one rule by line.
 - `tool:umem` prompt section — the log/MEMORY/SPEC routing rules, always visible.
 - `/umem` command — status by default; `help`, `setup`, and every verb pass through.
 - Session start — reminder plus a compact snapshot (rules, memory index, recent operations).
@@ -36,7 +36,9 @@ The bundle is a normal DSH bundle: `package.json` declares
 `client.js` ships three surfaces: a Tool view for `umem` calls (`status` as a stat
 grid, `load` as a section summary), a right-Sidebar `Memory` panel tab, and a
 composer chip with the memory-entry count that opens it. The panel and chip read
-the bundle's own `GET /api/umem/summary` route. Plain JS, no build step.
+the bundle's own `GET /api/umem/summary` route; the panel's Spec section appends,
+rewrites and deletes rules through `POST /api/umem/spec`, with each write guarded
+by the rule text the panel last saw. Plain JS, no build step.
 
 ## Tests
 

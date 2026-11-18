@@ -255,7 +255,7 @@ remote:
   token: change-me
 ```
 
-When top-level `remote.endpoint` is configured, `umem load`, `umem search`, `umem write-log`, `umem write-memory`, `umem write-preference`, and `umem upsert-doc` first call the web app's `/api/v1/*` endpoints. `remote.token` is sent as `Authorization: Bearer <token>`. Connection failures, timeouts, and HTTP 5xx responses fall back to the local file backend with a stderr warning; HTTP 4xx responses are treated as command errors. This top-level API remote is separate from `umem setup --remote`, which is still the Git remote URL for syncing the memory repo.
+When top-level `remote.endpoint` is configured, `umem load`, `umem search`, `umem write-log`, `umem write-memory`, `umem write-preference`, and `umem upsert-doc` first call the web app's `/api/v1/*` endpoints. Rule editing (`update-preference` / `remove-preference`) is local-only and refuses to run while a remote endpoint is configured. `remote.token` is sent as `Authorization: Bearer <token>`. Connection failures, timeouts, and HTTP 5xx responses fall back to the local file backend with a stderr warning; HTTP 4xx responses are treated as command errors. This top-level API remote is separate from `umem setup --remote`, which is still the Git remote URL for syncing the memory repo.
 
 Python dependencies are listed in [requirements.txt](requirements.txt). The current CLI needs `PyYAML` to parse local config.
 
@@ -311,7 +311,9 @@ Invoke as `umem <command>` (installed to `~/.local/bin` by `scripts/install.sh`;
 |---|---|
 | `umem write-log` | Append one JSONL operation-log entry. Required: `--date --tag --text`; `--project`/`--topic` auto-route from cwd/files/text when omitted. |
 | `umem write-memory` | Append one curated `MEMORY.md` entry (tags: `fact` / `decision` / `lesson`). |
-| `umem write-preference` | Append one stable `PREFERENCES.md` entry. Required: `--text`. |
+| `umem write-preference` | Append one rule to `SPEC.md` (or `spec/<repo>.md`). Required: `--text`. |
+| `umem update-preference` | Rewrite one rule in place. Required: `--line` + `--text`; `--expect` guards against a stale line, `--date` keeps the old date when omitted. |
+| `umem remove-preference` | Delete one rule. Required: `--line`; `--expect` as above. |
 | `umem upsert-doc` | Write one `docs/*.md` + update `index.json`. Required: `--doc` plus `--text` / `--text-stdin`. |
 | `umem remove-doc` | Hard-delete one `docs/*` file **and** its `index.json` entry. Required: `--doc`; `--dry-run` previews. Recovery is `git checkout -- docs/<rel>`. |
 | `umem setup` | Write the machine-local config (path / namespace / machine-id / optional remote). |

@@ -131,7 +131,7 @@ A full worked example (well-formed Spark image build with a blocked registry pus
 
 Invoke as `umem <command>` (installed to `~/.local/bin` by `scripts/install.sh`; equivalent to `python3 <skill>/scripts/memory_tool.py <command>`). Every command takes `--config` (or falls back to `USING_MEMORY_CONFIG` / the default yaml) and supports `--json`. The list below is the entry point — **when unsure of a command's flags, run `umem <command> --help`**; full flag reference also in `references/cli-reference.md`.
 
-When top-level `remote.endpoint` is configured, `load`, `search`, `write-log`, `write-memory`, `write-preference`, and `upsert-doc` first call `/api/v1` on that endpoint. Connection failures, timeouts, and HTTP 5xx responses fall back to local files with a warning; HTTP 4xx responses are command errors. `remote.token`, when present, is sent as a bearer token.
+When top-level `remote.endpoint` is configured, `load`, `search`, `write-log`, `write-memory`, `write-preference`, and `upsert-doc` first call `/api/v1` on that endpoint. Rule editing (`update-preference` / `remove-preference`) is local-only and refuses to run while a remote endpoint is configured. Connection failures, timeouts, and HTTP 5xx responses fall back to local files with a warning; HTTP 4xx responses are command errors. `remote.token`, when present, is sent as a bearer token.
 
 ### Read
 
@@ -147,6 +147,8 @@ When top-level `remote.endpoint` is configured, `load`, `search`, `write-log`, `
 - `write-log` — append one JSONL log entry. Required: `--date --tag --text`. `--project` / `--topic` auto-route from cwd/files/text when omitted. Allowed tags listed in "Log JSONL Format".
 - `write-memory` — append one curated `MEMORY.md` entry. Tags limited to `fact`, `decision`, `lesson`. `--project <repo>` (repeatable) scopes the entry; omit for cross-cutting knowledge.
 - `write-preference` — append one rule entry. Required: `--text`. `--scope global` (default) writes `SPEC.md`; `--scope <repo>` writes `spec/<repo>.md`; `--scope auto` derives the current git repo.
+- `update-preference` — rewrite one rule in place. Required: `--line` (1-based) and `--text`; `--date` keeps the old date when omitted; `--expect '<old text>'` refuses the edit when that line changed. Same `--scope` as `write-preference`.
+- `remove-preference` — delete one rule. Required: `--line`; `--expect` as above. Same `--scope`.
 - `upsert-doc` — write one `docs/*.md` + update `index.json`. Required: `--doc` plus `--text` / `--text-stdin`. `--link-log '[[log:YYYY-MM-DD#L<n>]]'` merges backlinks (repeatable).
 - `remove-doc` — hard-delete one `docs/*` file **and** its `index.json` entry. Required: `--doc`; `--dry-run` previews. No trash directory: the write path already requires a git-backed repo, so `git checkout -- docs/<rel>` is the undo. Both halves always go, or `maintain` re-indexes the file / the index points at nothing.
 

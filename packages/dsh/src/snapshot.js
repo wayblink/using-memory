@@ -30,7 +30,7 @@ export function dedupeLines(lines) {
  * @param {string} raw
  * @returns {string}
  */
-function cleanRuleLine(raw) {
+export function cleanRuleLine(raw) {
   return raw
     .replace(/^[-*+]\s*/, "")
     .replace(/^\d+\.\s*/, "")
