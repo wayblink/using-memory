@@ -31,6 +31,9 @@ EXEMPT_DIR_PARTS = {
 # test fixtures, or historical design specs.
 EXEMPT_PREFIXES = (
     "web/",  # bilingual UI: i18n translation table + README describe the zh locale
+    # The DSH bundle ships a Chinese locale beside the English one; both are
+    # agent-facing metadata, and the Chinese file is the translation, not drift.
+    "packages/dsh/locale/",
     "docs/superpowers/",  # historical design specs authored partly in Chinese
 )
 EXEMPT_FILES = {
