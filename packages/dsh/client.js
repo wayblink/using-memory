@@ -309,7 +309,7 @@ window.__ModuleLoader__.load({
             {
               style: {
                 flex: "1 1 auto",
-                fontWeight: 400, fontSize: 12, lineHeight: 1.5,
+                fontWeight: 400, fontSize: 13, lineHeight: 1.5,
                 color: T.text2,
                 overflowWrap: "anywhere",
                 ...(expanded
@@ -706,7 +706,8 @@ window.__ModuleLoader__.load({
               title: doc.title === "" ? doc.path : doc.title,
               style: {
                 width: "100%",
-                height: 420,
+                height: "68vh",
+                minHeight: 420,
                 border: `1px solid ${T.border1}`,
                 borderRadius: 6,
                 background: "#fff",
@@ -718,7 +719,7 @@ window.__ModuleLoader__.load({
               ? null
               : h(
                   "div",
-                  { key: "markdown", style: { maxHeight: 420, overflow: "auto", padding: "2px 2px 0", ...MD.wrap } },
+                  { key: "markdown", style: { maxHeight: "68vh", overflow: "auto", padding: "2px 2px 0", ...MD.wrap } },
                   ...mdBlocks(content, "md"),
                 )
             : body === null
@@ -736,7 +737,7 @@ window.__ModuleLoader__.load({
                       font: "400 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace",
                       whiteSpace: "pre-wrap",
                       wordBreak: "break-word",
-                      maxHeight: 420,
+                      maxHeight: "68vh",
                       overflow: "auto",
                     },
                   },
@@ -762,14 +763,14 @@ window.__ModuleLoader__.load({
             "span",
             {
               style: {
-                font: "400 10.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace",
+                font: "400 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace",
                 color: T.text3,
                 overflowWrap: "anywhere",
               },
             },
             doc.path,
           ),
-          meta === "" ? null : h("span", { style: { fontWeight: 500, fontSize: 9.5, lineHeight: 1.5, color: T.text3 } }, meta),
+          meta === "" ? null : h("span", { style: { fontWeight: 500, fontSize: 10, lineHeight: 1.5, color: T.text3 } }, meta),
         ),
         body?.summary
           ? h("div", { style: { fontWeight: 400, fontSize: 11.5, lineHeight: 1.5, color: T.text2 } }, String(body.summary))
@@ -831,7 +832,7 @@ window.__ModuleLoader__.load({
               "div",
               {
                 style: {
-                  fontWeight: 500, fontSize: 12, lineHeight: 1.35,
+                  fontWeight: 500, fontSize: 13, lineHeight: 1.35,
                   color: T.text,
                   overflowWrap: "anywhere",
                   ...(expanded
@@ -848,7 +849,7 @@ window.__ModuleLoader__.load({
                 "span",
                 {
                   style: {
-                    fontWeight: 600, fontSize: 9, lineHeight: 1.6,
+                    fontWeight: 600, fontSize: 9.5, lineHeight: 1.6,
                     letterSpacing: "0.03em",
                     textTransform: "uppercase",
                     color: HUE.doc,
@@ -865,7 +866,7 @@ window.__ModuleLoader__.load({
                 "span",
                 {
                   style: {
-                    font: "600 8.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace",
+                    font: "600 9px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace",
                     letterSpacing: "0.04em",
                     textTransform: "uppercase",
                     color: T.text3,
@@ -880,7 +881,7 @@ window.__ModuleLoader__.load({
               ),
               h(
                 "span",
-                { style: { fontWeight: 400, fontSize: 10.5, lineHeight: 1.4, color: T.text3 } },
+                { style: { fontWeight: 400, fontSize: 11, lineHeight: 1.4, color: T.text3 } },
                 [doc.modified, ...(doc.projects ?? []).map((project) => `#${project}`)]
                   .filter((part) => part !== "")
                   .join(" · "),
@@ -900,9 +901,9 @@ window.__ModuleLoader__.load({
     function memoryRow(entry, key, expanded, onToggle) {
       const meta = [
         entry.tag === "" ? null : chip(entry.tag),
-        entry.date === "" ? null : h("span", { style: { fontWeight: 400, fontSize: 10.5, lineHeight: 1.4, color: T.text3 } }, entry.date),
+        entry.date === "" ? null : h("span", { style: { fontWeight: 400, fontSize: 11, lineHeight: 1.4, color: T.text3 } }, entry.date),
         ...(Array.isArray(entry.projects) ? entry.projects : []).map((project) =>
-          h("span", { key: `project:${project}`, style: { fontWeight: 400, fontSize: 10.5, lineHeight: 1.4, color: T.text3 } }, `#${project}`),
+          h("span", { key: `project:${project}`, style: { fontWeight: 400, fontSize: 11, lineHeight: 1.4, color: T.text3 } }, `#${project}`),
         ),
       ].filter(Boolean);
       return h(
@@ -937,7 +938,7 @@ window.__ModuleLoader__.load({
             "div",
             {
               style: {
-                fontWeight: 400, fontSize: 12, lineHeight: 1.5,
+                fontWeight: 400, fontSize: 13, lineHeight: 1.5,
                 color: T.text2,
                 overflowWrap: "anywhere",
                 ...(expanded
