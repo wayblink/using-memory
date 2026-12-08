@@ -1,200 +1,77 @@
 # using-memory
 
-`using-memory` is a memory-management skill for Codex, Claude Code and Pi. It stores cross-session memory and operation history in a Git-managed Markdown repo, with every memory file scoped under a configured namespace. The `umem` CLI (`scripts/memory_tool.py`) provides loading, writing, document indexing, and a health dashboard.
+[English](README.md) · [中文](README.zh-CN.md)
 
-The project goal is to make agents load durable memory only when cross-session context is useful, then route new information to the right place instead of mixing preferences, facts, temporary logs, and structured documents together.
+> Cross-session memory for coding agents: rules the model has to obey, facts it can look up, and an operation log that survives a restart.
 
-## Memory Dimensions
+An agent that starts every session from zero will re-litigate decisions you already made and quietly ignore constraints you told it last week. `using-memory` gives it four places to look — and one routing rule for deciding which place a new piece of information belongs in — backed by a plain Git repository of Markdown and JSONL that you can read, diff and attach to any host. It ships as a skill plus the `umem` CLI, with adapters for Codex, Claude Code, Pi and DeepSeek Harness.
 
-`using-memory` stores three orthogonal kinds of context:
+![The Memory tab in the DSH sidebar](docs/images/panel.png)
 
-| Axis | What | File | Lifecycle |
-|---|---|---|---|
-| Time series (operation) | What happened, in order | `<namespace>/log/YYYY-MM-DD.jsonl` | Append-only, broad |
-| Cross-project knowledge | Stable facts / decisions / lessons | `<namespace>/MEMORY.md` | Curated, narrow |
-| Stable preferences | User-level habits / rules | `<namespace>/PREFERENCES.md` | Curated, very narrow |
+*The `Memory` tab in the DeepSeek Harness sidebar: scoped rules, the memory index with project tags, and the most recent operations — the same snapshot `umem load` prints.*
 
-The log answers *what did I do*. Project structure snapshots (anatomy) have been split out into a separate skill, `using-anatomy`; see that skill for the project-snapshot dimension.
+## Features
 
-## Memory Repo Layout
-
-A typical memory repo looks like this. The repo root is only the Git checkout; memory files start at `<namespace>/`.
-
-```text
-memory-repo/
-+-- main/
-    +-- PREFERENCES.md
-    +-- MEMORY.md
-    +-- STATS.json                 # machine-local event accounting (not auto-loaded)
-    +-- docs/
-    |   +-- index.json
-    |   +-- project-alpha.md
-    |   +-- writing-rules.md
-    +-- log/
-        +-- 2026-05-06.jsonl
-```
-
-Layer responsibilities:
-
-- `<namespace>/PREFERENCES.md`: long-lived preferences, working style, output style, and stable constraints.
-- `<namespace>/MEMORY.md`: stable cross-project facts, decisions, and long-term lessons.
-- `<namespace>/docs/`: structured documents such as wiki, SOP, todo, plan, and project notes.
-- `<namespace>/docs/index.json`: an index for `<namespace>/docs/*.md`, including title, type, tags, modified time, related projects, and other metadata.
-- `<namespace>/log/`: date-based working notes, same-day context, and operation history.
-- `<namespace>/STATS.json`: machine-local event counters maintained by the hooks and write-* commands. Never auto-loaded; intentionally not synced to reference roots (per-machine counts only).
-
-`namespace` is a single path segment under the memory root. It defaults to `main` when omitted. Use a stable value such as a user name, machine ID, server name, or environment name when multiple machines share one Git repo.
-
-The configured `path` must point to the parent directory that contains namespace directories, not to the namespace directory itself. For example, if memory files live under `~/.memories/main`, configure `path: ~/.memories` with `namespace: main`. Do not configure `path: ~/.memories/main` with `namespace: main`; write commands reject that shape to avoid accidental `main/main/log/` paths.
-
-## Retrieval Triggers
-
-The skill is not meant to load saved memory before every task. Use it when the user asks for memory work, refers to prior context, continues a saved project, or when persisted preferences and decisions would materially change the answer.
-
-The trigger description also covers operation-continuity terms such as logs, operations, commits, pushes, builds, tests, deploys, hooks, and equivalent non-English memory or logging terms. Those triggers do not mean every turn should load memory; they mean the agent should consider retrieval and should normally write a JSONL log entry when the turn creates operation history that should survive restart.
-
-Skip it for greetings, simple commands, isolated coding tasks with enough local context, generic explanations, and one-off questions where memory would not change the result.
-
-## Load Order
-
-When retrieval is needed, the skill follows this macro load order:
-
-1. Read `<namespace>/PREFERENCES.md` and `<namespace>/MEMORY.md` from every configured repo.
-2. Read `<namespace>/docs/index.json` from every repo, then load matching `<namespace>/docs/*.md` documents by index metadata, type, tag, project, or query.
-3. Read recent `<namespace>/log/` records from the primary repo. By default, only today and yesterday are loaded; larger date windows must be requested explicitly through CLI flags.
-
-`<namespace>/STATS.json` is never part of this snapshot; it is read on demand by `status`.
-
-## Write Boundaries
-
-Writes are routed by information type:
-
-- User preferences, durable constraints, and working style go to `<namespace>/PREFERENCES.md`.
-- Stable facts, confirmed decisions, and long-term lessons go to `<namespace>/MEMORY.md`.
-- Wiki, SOP, todo, plan, and project notes go to `<namespace>/docs/*.md`, with `<namespace>/docs/index.json` updated at the same time.
-- Same-day process notes, operation history, temporary context, and unconfirmed information usually go to `<namespace>/log/YYYY-MM-DD.jsonl`.
-
-Open issues, temporary assumptions, and unconfirmed plans are not written directly to `<namespace>/MEMORY.md` by default.
-
-JSONL logs are intentionally broader than durable memory. Record concrete operations and key events with minimal filtering: commands, file edits, config changes, service restarts, builds, tests, debugging findings, fixes, commits, pushes, deployments, hook behavior, verification, and remaining risks. Do not mirror every tool call mechanically or preserve raw transcripts; summarize the facts needed to reconstruct what happened.
-
-## Two-axis log routing (project / topic)
-
-JSONL log records have two optional metadata axes:
-
-- `project` — a project slug. Auto-routed from cwd basename, falling back to the parent directory name of the first `--files` path.
-- `topic` — auto-routed from text keywords (`hook`, `build`, `deploy`, `test`, `commit`, …). The `commit` / `deploy` / `release` / `build` / `test` tags short-circuit to themselves.
-
-Both axes accept lowercase `[a-z0-9._-]`, 1..64 chars. Fields are only written when present (no null pollution of older entries).
-
-Filter at retrieval time:
-
-```bash
-umem load --project spark-ann
-umem load --project spark-ann --topic build
-umem search "regression" --project spark-ann
-```
-
-Same axis repeats are OR, different axes AND. When `search` is called with either axis, scope auto-narrows to log-only (docs and MEMORY.md don't carry these fields yet).
-
-## Anatomy (project snapshots)
-
-Anatomy — the per-project file-index dimension — has been split out into a separate skill, `using-anatomy`. See that skill for registration, snapshots, and the `anatomy-*` commands.
-
-## Health Dashboard (`status` + `/memstatus`)
-
-`<namespace>/STATS.json` is an event-driven counter file. Counters are real events — no estimates, no synthetic "savings" numbers:
-
-- `sessions`
-- `log_entries_user`, `log_entries_auto`
-- `stop_blocks`, `stop_throttled_passthrough`, `precompact_blocks`
-
-```bash
-umem status            # human-readable dashboard
-umem status --json     # raw dict
-```
-
-The dashboard surfaces a diagnostic ratio:
-
-- `stop_block_ratio = stop_blocks / (stop_blocks + stop_throttled_passthrough)` — high values mean the model is being interrupted often (consider raising `logging.detail_turn_interval`); near-zero values mean the hook is mostly passing through.
-
-This is diagnostic, not a performance claim — the system has no real-API token visibility.
-
-For Claude Code there is also a `/memstatus` slash command in `~/.claude/commands/memstatus.md` that runs the dashboard and asks the model to give a 3-part summary (what's happening / what the ratios mean / one concrete next action).
+- **Four layers, not one bucket.** Rules that must be obeyed (`SPEC.md`, `spec/<repo>.md`) are kept separate from facts that are merely useful (`MEMORY.md`), from the operation ledger (`log/`), and from long-form documents (`docs/`). Each layer is loaded at a different moment, for a different reason.
+- **Rules are delivered whole.** A rule that is truncated or indexed away fails silently — the agent behaves as if it does not exist and nothing raises. So scoped rules ship in full at session start, and the scope split exists to keep them short enough to ship in full.
+- **Loading is opt-in.** Memory is not injected on every turn. The skill names the triggers (prior context, continuing a project, saved decisions) and the cases where it should stay out of the way.
+- **A ledger broad enough to be useful.** Log entries are written with minimal filtering: commands, paths, commit SHAs, failures, exit codes. The log is not a transcript of every tool call, and durable memory is not where a half-finished investigation goes.
+- **Distillation with two gates.** Repeated log entries can become a curated document, but only through `maintain --distill` → `maintain --promote` → `upsert-doc`, with a model decision at each gate; the hooks never write a document themselves.
+- **One CLI, every surface.** The same `scripts/memory_tool.py` backs the Codex and Claude Code hooks, the Pi extension, the DSH bundle and the optional web app.
+- **Counters you can check.** `umem status` reports real events from `STATS.json` — sessions, log entries, stop-hook blocks — with no estimated token savings.
 
 ## Install
 
-During development, link this directory into both Codex and Claude Code skill directories:
+Requirements: Python 3.10+ (the web app declares it; the CLI itself needs only `PyYAML`), and the host you want to use it from.
+
+From a checkout, the bare command links the skill into Codex and Claude Code — `both` is the default:
 
 ```bash
 ./scripts/link.sh
 ```
 
-You can target a single host, or install by copying:
+Or pick the hosts explicitly:
 
 ```bash
-./scripts/link.sh codex
+./scripts/link.sh codex          # Codex skill, live-linked
 ./scripts/link.sh claude-code
-./scripts/link.sh pi            # Pi extension + skill package
-./scripts/install.sh both       # Codex and Claude Code
-./scripts/install.sh all        # Codex, Claude Code and Pi
+./scripts/link.sh pi             # Pi extension + skill package
+./scripts/link.sh dsh            # DSH skill link, prints the bundle directory
+./scripts/link.sh all            # all four at once
+
+./scripts/install.sh both        # Codex and Claude Code, copied instead of linked
+./scripts/install.sh all         # Codex, Claude Code, Pi and DSH
 ```
 
-Pi takes a different shape: `packages/pi` is a Pi package (an `umem` tool, a `/umem` command and the session hooks), linked into `<agent-dir>/extensions/umem` and `<agent-dir>/skills/umem` rather than into a skill tree. See [references/pi-integration.md](references/pi-integration.md).
+`link.sh` reads the checkout through a symlink, so edits to `SKILL.md`, the scripts and the references are live after the next session starts. `install.sh` copies, which is what you want when the host should not see your working tree; it refuses to overwrite an existing destination unless `USING_MEMORY_INSTALL_FORCE=1` is set, and it drops development-only files such as `.git` and `tests/`.
 
-Use `link.sh codex` for day-to-day development: Codex reads this checkout through a symlink, so edits to `SKILL.md`, scripts, hooks, and docs are live after a new Codex session starts. Use `install.sh codex` for a copied install when you want Codex isolated from the working tree.
-
-To refresh an existing Codex development install:
-
-```bash
-./scripts/link.sh codex
-umem --help
-python3 ~/.codex/skills/using-memory/scripts/memory_tool.py load --json >/tmp/umem-load.json
-```
-
-To replace Codex with a copied install:
-
-```bash
-USING_MEMORY_INSTALL_FORCE=1 ./scripts/install.sh codex
-umem --help
-```
-
-`link.sh` refuses to replace an existing real directory; remove the old directory manually or use `install.sh` for a copied install. `install.sh` refuses to overwrite an existing destination unless `USING_MEMORY_INSTALL_FORCE=1` is set, and copied installs exclude development-only files such as `.git` and `tests/`.
-
-After installation, the skill usually lives at:
-
-```text
-~/.codex/skills/using-memory/
-~/.claude/skills/using-memory/
-```
-
-`install.sh` / `link.sh` also drop a `umem` command into `~/.local/bin` — a thin wrapper so you can run `umem <command>` instead of `python3 <skill>/scripts/memory_tool.py <command>`. Ensure `~/.local/bin` is on your `PATH`:
+Both scripts install a `umem` wrapper into `~/.local/bin` (override with `UMEM_BIN_DIR`), so you can run `umem <command>` instead of `python3 <skill>/scripts/memory_tool.py <command>`:
 
 ```bash
 export PATH="$HOME/.local/bin:$PATH"   # add to your shell profile if needed
 umem --help
 ```
 
-Override the wrapper location with `UMEM_BIN_DIR`; the `python3 .../memory_tool.py` form always works as a fallback.
+Two hosts have a shape of their own. **Pi** gets `packages/pi` linked into `<agent-dir>/extensions/umem` and `<agent-dir>/skills/umem` rather than into a skill tree ([references/pi-integration.md](references/pi-integration.md)). **DeepSeek Harness** gets the skill through `~/.agents/skills/using-memory`, while the bundle at `packages/dsh` — the `umem` tool, the `/umem` command and the host's own event hooks — is installed through **Plugins** → **Add plugin** with the absolute path of `packages/dsh` ([references/dsh-integration.md](references/dsh-integration.md)).
 
-## First-time storage setup
+### First-run setup
 
-On first install or first link through this repo's `scripts/install.sh` or `scripts/link.sh`, the helper script checks for `~/.skills/using-memory/config.yaml` (or `USING_MEMORY_CONFIG`). If no config exists and the terminal is interactive, it starts:
+On first install or first link, the scripts check for `~/.skills/using-memory/config.yaml` (or `USING_MEMORY_CONFIG`). With no config and an interactive terminal, they start:
 
 ```bash
 umem setup
 ```
 
-Some external skill installers only copy the skill directory and do not execute `scripts/install.sh`; after those installs, run the setup command manually. The setup prompt asks for the memory repo path, optional remote Git repo URL, namespace, and machine ID. When a remote URL is supplied, setup clones it into the requested path or pulls an existing Git checkout. When no remote URL is supplied, setup initializes a local Git repo, seeds the namespace layout, writes the config, and prints the follow-up command to add a remote later. Set `USING_MEMORY_SKIP_SETUP=1` to skip this prompt during automated installs.
-
-You can also run setup non-interactively:
+It prompts for the memory repo path, an optional Git remote, a namespace and a machine ID. With a remote it clones or pulls; without one it initializes a local repo, seeds the namespace layout and prints the command to add a remote later. Non-interactive form:
 
 ```bash
 umem setup --path ~/.memories --namespace main --machine-id local-main
 umem setup --path ~/.memories --remote git@github.com:you/memories.git --namespace main --machine-id local-main
 ```
 
-Fresh setup writes conservative hook defaults into `config.yaml`:
+Some external skill installers only copy the skill directory and never run `scripts/install.sh`; after those, run `umem setup` yourself. Set `USING_MEMORY_SKIP_SETUP=1` to skip the prompt in automated installs.
+
+Fresh setups write conservative hook defaults:
 
 ```yaml
 logging:
@@ -211,20 +88,95 @@ session_archive:
   index_events: true
 ```
 
-These defaults keep startup lean: saved preferences still inject on `SessionStart`, but silent auto-summaries and session pointer archives are opt-in. Existing installs inherit the same defaults even if these fields are absent; copy the block from `examples/config.example.yaml` when you want explicit per-machine tuning.
+Saved rules still inject at session start; silent auto-summaries and session pointer archives stay off until you ask for them. Older configs inherit the same defaults when the fields are absent — copy the block from [examples/config.example.yaml](examples/config.example.yaml) when you want a machine's tuning written down.
+
+## Usage
+
+### When memory gets loaded
+
+The skill is not a hook that runs on every turn. It is used when one of these is true: the user asks about memory; the prompt uses memory words (remember, preference, prior context, continue, resume, logs, commits, builds, deploys, hooks); the task depends on durable preferences, decisions or project state; or the agent would otherwise guess at a past choice.
+
+It stays out of the way for greetings, one-off questions, simple commands, and isolated coding tasks that carry enough context by themselves. When loading does happen, the order is fixed:
+
+1. `<namespace>/SPEC.md` and the current repo's `<namespace>/spec/<repo>.md`, plus `<namespace>/MEMORY.md`, from every configured repo.
+2. `<namespace>/docs/index.json` from every repo; only documents whose metadata matches the task are then read.
+3. `<namespace>/log/YYYY-MM-DD.jsonl` from the primary repo, today and yesterday by default; wider windows need `--log-days`, `--log-from` / `--log-to`, or `--log-query`.
+
+`<namespace>/STATS.json` is never part of the snapshot — it is machine-local accounting, read on demand by `status`.
+
+### Reading
+
+| Command | What it does |
+|---|---|
+| `umem load` | Print the snapshot: rules, durable memory, recent log window, matched docs. Filters for dates, log window, doc type, project and topic. |
+| `umem search <query>` | Full-text across `docs/*.md`, `MEMORY.md` and the namespace log. `--project` / `--topic` narrow it, and either axis switches the search to the log only. |
+| `umem maintain` | Repair `docs/index.json`, report stale `files` references and corrupt log lines. `--distill` and `--promote` are read-only stages of the distillation pipeline. |
+| `umem stats` | Tag counts across the log and `MEMORY.md`. |
+| `umem status` | Lifetime dashboard from `STATS.json`. |
+| `umem export` | Markdown summary to stdout or `--dest FILE`. |
+
+### Writing
+
+| Command | What it does |
+|---|---|
+| `umem write-log` | Append one JSONL log entry. Required: `--date --tag --text`; `--project` / `--topic` auto-route when omitted. |
+| `umem write-memory` | Append one curated `MEMORY.md` entry — `fact`, `decision` or `lesson`, optionally scoped to one or more projects. |
+| `umem write-preference` | Append one rule. `--scope global` writes `SPEC.md`, `--scope <repo>` writes `spec/<repo>.md`, `--scope auto` reads the current Git repo. |
+| `umem update-preference` | Rewrite one rule in place by line number; `--expect` refuses the edit if that line changed since you read it. |
+| `umem remove-preference` | Delete one rule by line number, same `--expect` guard. |
+| `umem upsert-doc` | Write one `docs/*.md` and update `index.json`; `[[log:YYYY-MM-DD#L<n>]]` backlinks are merged in. |
+| `umem remove-doc` | Delete a document **and** its index entry; `--dry-run` previews. Recovery is `git checkout -- docs/<rel>`. |
+| `umem setup` | Write the machine-local config. |
+
+Every command accepts `--config` and `--json`. When a flag is uncertain, `umem <command> --help` is the reference of record; [references/cli-reference.md](references/cli-reference.md) has the full table.
+
+### Hooks
+
+The shared adapter at `scripts/hooks/memory_hook_common.py` is wired into Claude Code through `~/.claude/settings.json` and into Codex through `~/.codex/hooks.json`. Both call the same `run()`, so a hook change lands on both hosts at once.
+
+| Event | Action |
+|---|---|
+| **SessionStart** | Inject the memory-protocol reminder, a compact summary of the scoped rules, and distillation candidates when they are due. |
+| **UserPromptSubmit** | Set a per-turn flag when the prompt contains memory keywords; emit the reminder when set. Session-lifetime counters are untouched. |
+| **PostToolUse** / **PostToolBatch** | Track `important_events` and `memory_written`. |
+| **Stop** / **SubagentStop** | Layered throttle. `stop_hook_active` short-circuits to `{}`. A final message that already contains a memory write passes through. Otherwise real human turns are counted from the transcript, and the hook blocks once with a short reason when the hard gate fires or the delta since the last write reaches `logging.detail_turn_interval` (default `20`). Silent `level=summary` appends only happen with `logging.silent_summary: true`, and `session_archive.enabled: true` appends a cold pointer to `<namespace>/sessions/index.jsonl`. |
+| **PreCompact** | Disabled. Blocking compaction was observed to hang the pipeline; the handler returns `{}` and new installs should not wire it. |
+
+Block reasons are deliberately short — around 200 characters. They are a trigger to call `write-log`, not a place to replay the model's own history.
+
+For Codex, enable the feature and point the events at the checkout:
+
+```toml
+[features]
+codex_hooks = true
+```
+
+Then wire `SessionStart`, `UserPromptSubmit`, `PostToolUse` and `Stop` in `~/.codex/hooks.json` to `~/.codex/skills/using-memory/scripts/hooks/codex_memory_hook.py`. For Claude Code, `SessionStart` goes to `claude_session_start_hook.py` (so startup carries both `using-superpowers` and `using-memory`), and `UserPromptSubmit`, `PostToolUse`, `PostToolBatch`, `ConfigChange` and `Stop` go to `claude_memory_hook.py`. Do not add `PreCompact`. Full JSON examples and smoke tests are in [references/machine-setup.md](references/machine-setup.md).
+
+After pulling a change that touches hook behavior, re-run `./scripts/link.sh` or `./scripts/install.sh both` before restarting the host — a copied install keeps the old helper scripts until it is reinstalled.
+
+### Web browser (optional)
+
+`web/` is a standalone FastAPI service over the same repo and the same `config.yaml`. The panel in the screenshot at the top belongs to the DSH bundle; this browser shows the same data in a normal tab:
+
+```bash
+cd web
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e .
+memory-web --open          # http://127.0.0.1:8765
+```
+
+Pages: `/` dashboard, `/logs` with tag / level / source / project / topic filters, `/search?q=…`, `/docs` with type and format filters, plus per-document edit, raw and download routes. The same process exposes `/api/v1` — `POST` a log entry, memory entry, rule or document, `GET load`, `search` and `health` — which is what `remote.endpoint` forwards to. Non-loopback `/api/v1` clients need `Authorization: Bearer <token>` once `remote.token` is set; loopback calls stay exempt so local CLI forwarding keeps working.
 
 ## Configuration
 
 `umem` resolves config in this order:
 
-1. File path from the `USING_MEMORY_CONFIG` environment variable.
+1. The path in `USING_MEMORY_CONFIG`.
 2. `~/.skills/using-memory/config.yaml`.
 
-If config is missing, `load` enters `no_memory` mode and emits a warning that setup is needed. Write commands still require a valid writable primary root.
-
-See [examples/config.example.yaml](examples/config.example.yaml) for a full example.
-
-Minimal config:
+With no config, `load` enters `no_memory` mode and warns that setup is needed; write commands still require a writable primary root. A minimal file:
 
 ```yaml
 version: 1
@@ -242,9 +194,9 @@ defaults:
   load_docs_on_demand: true
 ```
 
-Here `path` is the memory root that contains the `main/` namespace directory.
+Two things are easy to get wrong. `path` is the **parent** directory that contains namespace directories: use `path: ~/.memories` with `namespace: main`, not `path: ~/.memories/main`, which the write commands reject to avoid `main/main/log/`. And only the primary root is writable by default; additional roots are read-only context, which is what you want for a shared team repo.
 
-Optional API remote:
+Optional HTTP backend:
 
 ```yaml
 remote:
@@ -252,100 +204,137 @@ remote:
   token: change-me
 ```
 
-When top-level `remote.endpoint` is configured, `umem load`, `umem search`, `umem write-log`, `umem write-memory`, `umem write-preference`, and `umem upsert-doc` first call the web app's `/api/v1/*` endpoints. `remote.token` is sent as `Authorization: Bearer <token>`. Connection failures, timeouts, and HTTP 5xx responses fall back to the local file backend with a stderr warning; HTTP 4xx responses are treated as command errors. This top-level API remote is separate from `umem setup --remote`, which is still the Git remote URL for syncing the memory repo.
+With `remote.endpoint` set, `load`, `search`, `write-log`, `write-memory`, `write-preference` and `upsert-doc` call `/api/v1` first. Rule editing (`update-preference` / `remove-preference`) is local-only and refuses to run while an endpoint is configured. Connection failures, timeouts and HTTP 5xx fall back to the local files with a warning; HTTP 4xx is treated as a command error. This is a different thing from `umem setup --remote`, which is the Git URL used to sync the repo.
 
-Python dependencies are listed in [requirements.txt](requirements.txt). The current CLI needs `PyYAML` to parse local config.
+The complete annotated example is [examples/config.example.yaml](examples/config.example.yaml).
 
-## Hook Behaviour
+## How it works
 
-The shared adapter at `scripts/hooks/memory_hook_common.py` is wired into Claude Code via `~/.claude/settings.json` and into Codex via `~/.codex/hooks.json`. Both adapters share the same `run()` entry point — any hook change applies to both hosts automatically.
+### The four layers
 
-| Event | Action |
-|---|---|
-| **SessionStart** | Inject memory-protocol reminder + compact preference summary from `<namespace>/PREFERENCES.md`. |
-| **UserPromptSubmit** | Set `prompt_mentions_memory` if the prompt contains memory keywords; emit reminder when set. Session-lifetime counters are not reset. |
-| **PostToolUse** / **PostToolBatch** | Update `important_events` / `memory_written` flags. |
-| **Stop** / **SubagentStop** | Layered throttle. `stop_hook_active` short-circuits to `{}`. If the final message contains a memory-write call, mark `memory_written=true` and pass through. Otherwise count real human user turns in the transcript JSONL: when configured memory-prompt gating is active or `delta >= logging.detail_turn_interval` (default `20`), BLOCK with a short reason asking the model to write a detail-level log. Silent `level=summary tag=progress source=auto` appends happen only when `logging.silent_summary: true`. If `session_archive.enabled: true`, successful Stop pass-through appends a pointer record to `<namespace>/sessions/index.jsonl`. |
-| **PreCompact** | Disabled. Previous BLOCK behavior could hang context compaction; do not wire it in new installs. If an older host still invokes it, the handler returns `{}`. |
+| Axis | What it holds | File | Lifecycle |
+|---|---|---|---|
+| Rules, global | Constraints that apply in every project — things the agent *obeys* | `<namespace>/SPEC.md` | Curated, very narrow |
+| Rules, per repo | Constraints that apply only inside one repository | `<namespace>/spec/<repo>.md` | Curated, very narrow |
+| Knowledge | Stable facts, confirmed decisions, lessons — things the agent *retrieves* | `<namespace>/MEMORY.md` | Curated, narrow |
+| Operations | What happened, in order | `<namespace>/log/YYYY-MM-DD.jsonl` | Append-only, broad |
 
-Block reasons are intentionally short (~200 chars) — they are a *trigger* for the model to call `write-log`, not a place to replay the model's own tool history.
+Long-form documents (`docs/*.md`) are a fifth store but not a fifth layer of the snapshot: `docs/index.json` is read every time, documents themselves only when the task matches an entry. Project structure snapshots — the per-project file index — used to live here and now belong to a separate skill, `using-anatomy`.
 
-For Codex, enable the hooks feature in `~/.codex/config.toml`:
+The split between the knowledge file and the two rule files is *when they have to take effect*, not what they are about. A rule must already be in force before the question arises, so it is delivered whole at session start; knowledge can be indexed to a title list and opened on demand, because being absent only costs the turn that needed it. The same test decides where a write goes: if getting it wrong would corrupt every turn, it is a rule; if it would only mislead one turn, it is knowledge. A repo-specific rule written into `SPEC.md` makes every other project pay for it on every turn.
 
-```toml
-[features]
-codex_hooks = true
+### Memory repo layout
+
+The repo root is only the Git checkout; memory files start at `<namespace>/`.
+
+```text
+memory-repo/
++-- main/
+    +-- SPEC.md                  # global rules
+    +-- spec/
+    |   +-- project-alpha.md     # rules for one repository
+    +-- MEMORY.md
+    +-- STATS.json               # machine-local counters, never auto-loaded
+    +-- docs/
+    |   +-- index.json
+    |   +-- writing-rules.md
+    +-- log/
+        +-- 2026-05-06.jsonl
 ```
 
-Then point `~/.codex/hooks.json` at `~/.codex/skills/using-memory/scripts/hooks/codex_memory_hook.py` for `SessionStart`, `UserPromptSubmit`, `PostToolUse`, and `Stop`. Do not add `PreCompact` on new installs; it is intentionally disabled.
+`namespace` is a single path segment and defaults to `main`. Use a stable value — a user name, machine ID or environment name — when several machines share one Git repo. `docs/index.json` carries the title, type, tags, modified time and project list for each document, which is what makes on-demand loading possible without injecting the documents.
 
-For Claude Code, point `SessionStart` at `~/.claude/skills/using-memory/scripts/hooks/claude_session_start_hook.py` so startup includes both `using-superpowers` and `using-memory`. Point `UserPromptSubmit`, `PostToolUse`, `PostToolBatch`, `ConfigChange`, and `Stop` at `~/.claude/skills/using-memory/scripts/hooks/claude_memory_hook.py`. Do not add `PreCompact` on new installs.
+### What a log entry looks like
 
-When you pull an update that changes hook behavior, rerun `./scripts/link.sh` or `./scripts/install.sh both` before restarting the host. Copied installs do not pick up new helper scripts until you reinstall.
+One JSON object per line:
 
-See [references/machine-setup.md](references/machine-setup.md) for complete hook JSON examples and smoke tests.
+```json
+{"ts":"2026-05-06T18:30:00+08:00","date":"2026-05-06","tag":"lesson","level":"summary","source":"user","text":"insight sentence","confidence":8,"files":["deploy.py"],"project":"using-memory","topic":"hooks"}
+```
 
-## CLI Usage
+`text` is the entry. For `operation`, `build`, `deploy`, `test`, `debug`, `fix`, `decision` and similar tags it is expected to be a small Markdown document with `## <title>`, `Context`, `Operations`, `Result` and `Decisions` / `Open` — 800–3000 characters at `level=detail`, 300–800 at `level=summary`. A one-sentence entry usually means Context, Operations or Result was dropped, and it will be useless in three days. Failures and skipped steps belong in `Result` explicitly: an entry that hides a failure is worse than no entry, because the next session trusts it.
 
-Invoke as `umem <command>` (installed to `~/.local/bin` by `scripts/install.sh`; equivalent to `python3 <skill>/scripts/memory_tool.py <command>`). Every command takes `--config` (env `USING_MEMORY_CONFIG`, or the default `~/.skills/using-memory/config.yaml`) and supports `--json`.
+`files` is an index, not prose: one path per entry, as a JSON array. Joining several paths into one string breaks stale-reference detection in `maintain`.
 
-**When unsure of a command's flags, run `umem <command> --help`.** The full flag reference also lives in [`references/cli-reference.md`](references/cli-reference.md) — flags and examples are intentionally not duplicated here.
+### Two axes on the log
 
-### Read
+Every log record can carry a `project` and a `topic`, both optional, both lowercase `[a-z0-9._-]`, 1–64 characters:
 
-| Command | What |
-|---|---|
-| `umem load` | Print the memory snapshot: preferences + durable memory + recent log window + matched docs. |
-| `umem search` | Full-text search (query as positional arg) across `docs/*.md`, `MEMORY.md`, and the namespace log. |
-| `umem maintain` | Repair `docs/index.json`, flag stale/corrupt log lines. `--distill` / `--promote TOPIC` drive the distillation pipeline (read-only). |
-| `umem stats` | Aggregate tag counts across the log + `MEMORY.md`. |
-| `umem status` | Lifetime hook/counter dashboard from `STATS.json`. |
-| `umem export` | Markdown summary to stdout or `--dest FILE`. |
+- `project` auto-routes from the cwd basename, falling back to the parent directory of the first `--files` path.
+- `topic` auto-routes from text keywords (`hook`, `build`, `deploy`, `test`, …); the `commit` / `deploy` / `release` / `build` / `test` tags short-circuit to themselves.
 
-### Write
+They are written only when present, so older entries are not polluted with nulls. Filtering follows SQL-ish logic — repeats on one axis are OR, the two axes are AND:
 
-| Command | What |
-|---|---|
-| `umem write-log` | Append one JSONL operation-log entry. Required: `--date --tag --text`; `--project`/`--topic` auto-route from cwd/files/text when omitted. |
-| `umem write-memory` | Append one curated `MEMORY.md` entry (tags: `fact` / `decision` / `lesson`). |
-| `umem write-preference` | Append one stable `PREFERENCES.md` entry. Required: `--text`. |
-| `umem upsert-doc` | Write one `docs/*.md` + update `index.json`. Required: `--doc` plus `--text` / `--text-stdin`. |
-| `umem remove-doc` | Hard-delete one `docs/*` file **and** its `index.json` entry. Required: `--doc`; `--dry-run` previews. Recovery is `git checkout -- docs/<rel>`. |
-| `umem setup` | Write the machine-local config (path / namespace / machine-id / optional remote). |
+```bash
+umem load --project spark-ann
+umem load --project spark-ann --topic build
+umem search "regression" --project spark-ann
+```
 
+Calling `search` with either axis narrows it to the log, since documents and `MEMORY.md` do not carry these fields yet.
 
-## Tests
+### From log to doc: the distillation pipeline
 
-Run the full test suite:
+Promotion is the only path that creates documents out of log activity, and it is a three-stage, two-gate process:
+
+```text
+log/*.jsonl --[1] distill--> candidate buckets --[2] promote--> prompt --[3] upsert-doc--> docs/*.md
+```
+
+1. `maintain --distill` groups the log by `(topic, tag family)` and returns candidates, filtered by `--min-entries` and `--min-days`. Read-only.
+2. `maintain --promote TOPIC[/FAMILY]` re-reads the source entries in full and emits a synthesis prompt for a subagent. Read-only.
+3. `upsert-doc` is the only writing stage, and it merges `[[log:YYYY-MM-DD#L<n>]]` backlinks into a `## Related log entries` section.
+
+**Gate A** is the main session deciding whether to delegate a candidate at all; **Gate B** is the subagent deciding whether the synthesis actually coheres — if it does not, it writes nothing. A log entry already cited by a backlink is excluded from future buckets, so nothing gets promoted twice. The hooks run the cheap read-only distill check at session start and on stop, and inject a candidate summary when `cumulative_human_turns` has moved 100 turns or a day has passed since the last injection.
+
+### Health dashboard
+
+`STATS.json` is event-driven, not estimated: every counter comes from a hook or a write command.
+
+```bash
+umem status            # human-readable
+umem status --json     # raw dict
+```
+
+It reports `sessions`, `log_entries_user` / `log_entries_auto`, `stop_blocks`, `stop_throttled_passthrough`, `precompact_blocks`, `cumulative_human_turns` and the distillation timestamps. The interesting derived number is:
+
+```text
+stop_block_ratio = stop_blocks / (stop_blocks + stop_throttled_passthrough)
+```
+
+A high ratio means the model is being interrupted often — raise `logging.detail_turn_interval` or narrow `logging.hard_gate`. Near zero means the hook is mostly passing through. The ratio is diagnostic, not a performance claim: the system can see what it injected and what it blocked, and has no visibility into real API token counts, so it never reports a savings percentage.
+
+For Claude Code, `~/.claude/commands/memstatus.md` adds a `/memstatus` slash command that runs the dashboard and asks the model for a three-part readout: what is happening, what the ratios mean, and one concrete next action.
+
+## Further reading
+
+- [SKILL.md](SKILL.md) — the runtime entry point and the model-facing instructions.
+- [references/repo-layout.md](references/repo-layout.md) — repo structure, file responsibilities, tag conventions.
+- [references/startup-and-write-rules.md](references/startup-and-write-rules.md) — load order, doc matching, write routing, failure degradation.
+- [references/log-entry-examples.md](references/log-entry-examples.md) — a good entry and a bad one, side by side.
+- [references/distillation.md](references/distillation.md) — tag families, backlink semantics, hook triggers, the subagent prompt.
+- [references/cli-reference.md](references/cli-reference.md) — every flag.
+- [references/machine-setup.md](references/machine-setup.md) — Codex, Claude Code and Pi installation, new-machine setup, smoke tests.
+- [references/pi-integration.md](references/pi-integration.md) and [references/dsh-integration.md](references/dsh-integration.md) — the two extension packages.
+- [web/README.md](web/README.md) — pages, architecture, API remote behavior.
+- [examples/memory-repo/](examples/memory-repo/) — sample memory content.
+
+## Development
+
+The skill version lives in `version.txt` (4.1.0 today); the web app's version pill reads it, and the DSH and Pi packages are versioned separately in their own `package.json` files.
 
 ```bash
 .venv/bin/python -m pytest -q; echo EXIT:$?
 ```
 
-Trust the exit code, not just the summary text. The web/API suite uses FastAPI's `TestClient`, so deprecation warnings from FastAPI/Starlette can appear while behavior still passes.
-
-## Web browser (optional)
-
-`web/` ships a standalone FastAPI service that browses the same memory repo via the same `config.yaml`. It also exposes `/api/v1` for command-level remote access: POST `log`, `memory`, `preference`, and `doc`; GET `load`, `search`, and `health`. If top-level `remote.token` is configured, non-loopback `/api/v1` clients must send `Authorization: Bearer <token>`; loopback calls remain usable for local development.
+Trust the exit code, not the summary line. The web/API suite runs on FastAPI's `TestClient`, so Starlette deprecation warnings can appear while the behavior still passes. The DSH bundle has its own suite over the pure modules — argv building, config block selection, snapshot rendering, and the write gate's latch:
 
 ```bash
-cd web
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e .
-memory-web --open    # -> http://127.0.0.1:8765
+node --test packages/dsh/test
 ```
 
-Dozo can expose this service as a dedicated Memory tool next to Notes and Scripts. Start `memory-web` separately, then run Dozo with `DOZO_MEMORY_WEB_URL=http://127.0.0.1:8765` when using a non-default endpoint.
+Work in the checkout with `link.sh`; use `install.sh` only when you want a snapshot of a known-good state.
 
-See [web/README.md](web/README.md) for pages, architecture, API remote behavior, and browser QA notes.
+## License
 
-## References
-
-- [SKILL.md](SKILL.md): the runtime entry point and formal model-facing instructions.
-- [references/repo-layout.md](references/repo-layout.md): memory repo structure, file responsibilities, and tag conventions.
-- [references/startup-and-write-rules.md](references/startup-and-write-rules.md): runtime load order, docs matching, write routing, and failure degradation.
-- [references/machine-setup.md](references/machine-setup.md): Codex, Claude Code and Pi installation, startup wiring, new-machine setup, and smoke tests.
-- [references/pi-integration.md](references/pi-integration.md): the Pi extension — event mapping, the write gate and its latch, `/umem web`, configuration, and troubleshooting.
-- [web/README.md](web/README.md): optional local web browser for the memory repo.
-- [examples/memory-repo/](examples/memory-repo/): sample memory repo content.
+MIT. `packages/dsh` and `packages/pi` declare it in `package.json`; the repository does not carry a top-level `LICENSE` file yet.
